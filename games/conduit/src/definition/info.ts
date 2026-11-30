@@ -17,7 +17,6 @@ export const ConduitInfo: GameInfo = {
         defaultPlayerCount: 4,
         version: GAME_VERSION,
         beta: true,
-        // A prototype in playtesting: only alpha testers and developers see it.
-        visibility: GameVisibility.Alpha
+        visibility: GameVisibility.Beta
     }
 }
