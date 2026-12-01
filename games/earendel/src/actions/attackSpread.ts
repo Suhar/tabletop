@@ -14,6 +14,7 @@ import { refreshStanding } from '../util/standing.js'
 import { ActionType } from '../definition/actions.js'
 
 import { Piece } from '../model/pieces.js'
+import { ShotRecoil } from '../model/attack.js'
 import { TechnologyEffectKind } from '../model/technology.js'
 import { isTorpedoAt, resolveShot } from '../util/attack.js'
 import { canUseCooldownEffect, startCooldown } from '../util/cooldowns.js'
@@ -44,7 +45,8 @@ export const AttackSpreadMetadata = Type.Object({
             Type.Object({
                 target: Piece,
                 damaged: Type.Optional(Type.Boolean()),
-                levelAfter: Type.Optional(Type.Number())
+                levelAfter: Type.Optional(Type.Number()),
+                recoil: Type.Optional(ShotRecoil)
             })
         )
     )
@@ -94,20 +96,26 @@ export class HydratedAttackSpread
         assertExists(pending, 'AttackSpread requires a pending attack')
         startCooldown(state, this.playerId, TechnologyEffectKind.FullTorpedoSpread)
 
-        // In the order given: escorts are judged as each shot lands (rules.md, Escort).
+        // In the order given: escorts and recoil are judged as each shot lands, so a shooter
+        // destroyed by recoil fires no further (rules.md, Escort and Full Torpedo Spread).
         const hits: NonNullable<AttackSpreadMetadata['hits']> = []
         const destroyedAt: { piece: Piece; at: AxialCoordinates }[] = []
+        const lostToRecoil: { piece: Piece; at: AxialCoordinates }[] = []
         for (const target of this.targets) {
             const result = resolveShot(state.board, pending.fighterCoords, target)
             if (!result) continue
             hits.push({
                 target: result.target,
-                ...(result.damaged ? { damaged: true, levelAfter: result.levelAfter } : {})
+                ...(result.damaged ? { damaged: true, levelAfter: result.levelAfter } : {}),
+                ...(result.recoil ? { recoil: result.recoil } : {})
             })
             if (!result.damaged) destroyedAt.push({ piece: result.target, at: target })
+            if (result.recoil && result.recoil.levelAfter === undefined) {
+                lostToRecoil.push({ piece: result.recoil.piece, at: pending.fighterCoords })
+            }
         }
 
-        const salvaged = salvageDestroyed(state, destroyedAt, this.playerId)
+        const salvaged = salvageDestroyed(state, [...destroyedAt, ...lostToRecoil], this.playerId)
         const bounty = payBounty(
             state,
             this.playerId,
@@ -146,7 +154,7 @@ export class HydratedAttackSpread
 
         for (const target of this.targets) {
             if (!pending.targets.some((candidate) => sameCoordinates(candidate, target))) {
-                return 'One of those pieces is out of reach, or too strong for this fighter.'
+                return 'One of those pieces is out of reach, or too well guarded for this fighter.'
             }
         }
 

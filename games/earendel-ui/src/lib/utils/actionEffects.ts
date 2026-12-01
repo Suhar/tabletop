@@ -1,6 +1,7 @@
 import type { AxialCoordinates, GameAction } from '@tabletop/common'
 import {
     type EarendelBoard,
+    type ShotRecoil,
     getHex,
     isAttackPiece,
     isAttackSpread,
@@ -84,7 +85,10 @@ export function shotsOf(action: GameAction, before: EarendelBoard): Shot[] {
         if (!action.coords || action.metadata?.declined) return []
         const strike = torpedoStrikeOf(action, before)
         if (strike) return [{ coords: strike.to, destroyed: true, torpedo: true }]
-        return [{ coords: action.coords, destroyed: !action.metadata?.damaged }]
+        return [
+            { coords: action.coords, destroyed: !action.metadata?.damaged },
+            ...shooterLostToRecoil([action.metadata?.recoil], before)
+        ]
     }
     // A bombardment's pick blows its target up where it stood.
     if (isEventPick(action)) {
@@ -93,13 +97,30 @@ export function shotsOf(action: GameAction, before: EarendelBoard): Shot[] {
             : []
     }
     if (isAttackSpread(action)) {
-        return action.targets.flatMap((coords) => {
-            const targetId = getHex(before, coords)?.piece?.id
-            const hit = action.metadata?.hits?.find((entry) => entry.target.id === targetId)
-            return hit ? [{ coords, destroyed: !hit.damaged }] : []
-        })
+        const hits = action.metadata?.hits ?? []
+        return [
+            ...action.targets.flatMap((coords) => {
+                const targetId = getHex(before, coords)?.piece?.id
+                const hit = hits.find((entry) => entry.target.id === targetId)
+                return hit ? [{ coords, destroyed: !hit.damaged }] : []
+            }),
+            ...shooterLostToRecoil(
+                hits.map((hit) => hit.recoil),
+                before
+            )
+        ]
     }
     return []
+}
+
+function shooterLostToRecoil(recoils: (ShotRecoil | undefined)[], before: EarendelBoard): Shot[] {
+    const fatal = recoils.find((recoil) => recoil && recoil.levelAfter === undefined)
+    const coords = fatal ? coordsOfPiece(before, fatal.piece.id) : undefined
+    return coords ? [{ coords, destroyed: true }] : []
+}
+
+function coordsOfPiece(board: EarendelBoard, pieceId: string): AxialCoordinates | undefined {
+    return Object.values(board.hexes).find((hex) => hex.piece?.id === pieceId)?.coords
 }
 
 // The torpedo a strike set off: where it stood on the board before, and the station it ran into.
@@ -110,9 +131,9 @@ export function torpedoStrikeOf(
     if (!isAttackPiece(action) || !action.coords) return undefined
     const torpedo = action.metadata?.torpedo
     if (!torpedo) return undefined
-    const launched = Object.values(before.hexes).find((hex) => hex.piece?.id === torpedo.id)
-    if (!launched) return undefined
-    return { pieceId: torpedo.id, from: launched.coords, to: action.coords }
+    const from = coordsOfPiece(before, torpedo.id)
+    if (!from) return undefined
+    return { pieceId: torpedo.id, from, to: action.coords }
 }
 
 export function pieceMovesBetween(from: EarendelBoard, to: EarendelBoard): PieceMove[] {

@@ -68,7 +68,7 @@ export function usableTechnologies(
     }
 
     if (
-        playerState.hasStoredEffect(TechnologyEffectKind.MoveFriendlyPiece) &&
+        canUseCooldownEffect(state, playerId, TechnologyEffectKind.MoveFriendlyPiece) &&
         legalMovesFor(state.board, playerId).length > 0
     ) {
         usable.push(ActionType.UseTacticalShift)

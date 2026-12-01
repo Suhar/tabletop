@@ -300,9 +300,6 @@ describe('a drafted turn', () => {
         // The technology is claimed and kept, with all three ships still in hand and the
         // discard asked for at once.
         expect(game.state.players.find((p) => p.playerId === mover)!.technologies).toEqual([SHIFT])
-        expect(game.state.players.find((p) => p.playerId === mover)!.storedEffects).toEqual([
-            TechnologyEffectKind.MoveFriendlyPiece
-        ])
         expect(game.state.machineState).toBe(MachineState.DraftingPieces)
         expect(game.state.heldPieces).toHaveLength(3)
         expect(game.state.draftPending).toBe(true)

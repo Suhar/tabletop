@@ -52,6 +52,7 @@ import {
     type DrawPieces,
     type MovePiece,
     type AttackPiece,
+    type ShotRecoil,
     type Piece,
     PieceType,
     type PlacePiece,
@@ -398,9 +399,16 @@ function describeShot(shot: AttackPiece): string {
         return `railgunned a ${shot.metadata?.target?.type ?? 'ship'} out of existence${salvage}`
     }
     if (shot.metadata?.damaged) {
-        return `damaged a fighter down to level ${shot.metadata.levelAfter ?? 1}`
+        return `damaged a fighter down to level ${shot.metadata.levelAfter ?? 1}${recoilNote(shot.metadata.recoil)}${salvage}`
     }
     return `destroyed a ${shot.metadata?.target ? describePiece(shot.metadata.target) : 'ship'}${salvage}`
+}
+
+function recoilNote(recoil: ShotRecoil | undefined): string {
+    if (!recoil) return ''
+    return recoil.levelAfter === undefined
+        ? ', and was destroyed by the recoil'
+        : `, and dropped to level ${recoil.levelAfter} from the recoil`
 }
 
 function describeSpread(spread: AttackSpread): string {
@@ -417,6 +425,7 @@ function describeSpread(spread: AttackSpread): string {
     if (damaged.length > 0) outcomes.push(`damaging ${listOf(damaged)}`)
     return (
         ['fired a Full Torpedo Spread', ...outcomes].join(', ') +
+        recoilNote(hits.findLast((hit) => hit.recoil)?.recoil) +
         salvageNote(spread.metadata?.salvaged) +
         bountyNote(spread.metadata?.bounty)
     )

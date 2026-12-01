@@ -12,21 +12,49 @@ import { shieldedByBastion } from './specials.js'
 import { relayStationsOf } from './lineOfSight.js'
 import { ruleInForce } from './rules.js'
 import { TechnologyEffectKind } from '../model/technology.js'
+import type { ShotRecoil } from '../model/attack.js'
 
 export enum AttackOutcome {
     Destroyed = 'destroyed',
     Damaged = 'damaged'
 }
 
-// A fighter of the piece's own side beside it, a gate pair counting as one place.
-export function isEscorted(board: EarendelBoard, coords: AxialCoordinates): boolean {
-    const piece = getHex(board, coords)?.piece
-    if (!piece) return false
+function fighterPowerAmong(
+    board: EarendelBoard,
+    hexes: AxialCoordinates[],
+    playerId: string
+): number {
+    return hexes.reduce((total, coords) => {
+        const piece = getHex(board, coords)?.piece
+        return piece?.playerId === playerId && piece.type === PieceType.Fighter
+            ? total + powerOf(piece)
+            : total
+    }, 0)
+}
 
-    return neighborsThrough(board, coords).some((neighbor) => {
-        const guard = getHex(board, neighbor)?.piece
-        return guard?.playerId === piece.playerId && guard.type === PieceType.Fighter
-    })
+// The piece's own fighters beside it, a gate pair counting as one place (rules.md, Escort).
+export function escortPower(board: EarendelBoard, coords: AxialCoordinates): number {
+    const piece = getHex(board, coords)?.piece
+    if (!piece) return 0
+    return fighterPowerAmong(board, neighborsThrough(board, coords), piece.playerId)
+}
+
+// A gate does not carry an attack, so only the attacker's fighters on adjacent hexes count.
+export function attackingPower(
+    board: EarendelBoard,
+    coords: AxialCoordinates,
+    attackerId: string
+): number {
+    return fighterPowerAmong(board, neighborsOf(coords), attackerId)
+}
+
+export function escortHolds(
+    board: EarendelBoard,
+    coords: AxialCoordinates,
+    attackerId: string
+): boolean {
+    const escort = escortPower(board, coords)
+    return escort > 0 && attackingPower(board, coords, attackerId) <= escort
 }
 
 export function attackOutcome(attacker: Piece, target: Piece): AttackOutcome | undefined {
@@ -38,7 +66,6 @@ export function attackOutcome(attacker: Piece, target: Piece): AttackOutcome | u
             : undefined
     }
     if (attacker.playerId === target.playerId) return undefined
-    if (powerOf(target) > powerOf(attacker)) return undefined
     // A station is a structure, not a ship: only a torpedo removes one, as with a bastion.
     if (target.type === PieceType.Station || target.type === PieceType.Bastion) return undefined
     // A carrier takes a fighter of its own level to touch.
@@ -50,6 +77,24 @@ export function attackOutcome(attacker: Piece, target: Piece): AttackOutcome | u
     return target.type === PieceType.Fighter && level > PieceLevel.One
         ? AttackOutcome.Damaged
         : AttackOutcome.Destroyed
+}
+
+export function shotRecoils(attacker: Piece, target: Piece): boolean {
+    return (
+        !attacker.torpedo &&
+        target.type === PieceType.Fighter &&
+        powerOf(target) > powerOf(attacker)
+    )
+}
+
+export function shotRecoilsAt(
+    board: EarendelBoard,
+    attackerCoords: AxialCoordinates,
+    targetCoords: AxialCoordinates
+): boolean {
+    const attacker = getHex(board, attackerCoords)?.piece
+    const target = getHex(board, targetCoords)?.piece
+    return attacker !== undefined && target !== undefined && shotRecoils(attacker, target)
 }
 
 export function canAttack(attacker: Piece, target: Piece): boolean {
@@ -70,7 +115,7 @@ export function attackOutcomeAt(
     if (!attacker.torpedo) {
         if (
             !ruleInForce(board, TechnologyEffectKind.NoQuarter) &&
-            isEscorted(board, targetCoords)
+            escortHolds(board, targetCoords, attacker.playerId)
         ) {
             return undefined
         }
@@ -106,12 +151,21 @@ export function attackableTargets(
     )
 }
 
+export type ShotResult = {
+    target: Piece
+    damaged: boolean
+    levelAfter?: number
+    spent?: Piece
+    recoil?: ShotRecoil
+}
+
+// A Railgun shot (destroyOutright) destroys whatever it could damage, and never recoils.
 export function resolveShot(
     board: EarendelBoard,
     attackerCoords: AxialCoordinates,
     targetCoords: AxialCoordinates,
     destroyOutright = false
-): { target: Piece; damaged: boolean; levelAfter?: number; spent?: Piece } | undefined {
+): ShotResult | undefined {
     const hex = getHex(board, targetCoords)
     const target = hex?.piece
     if (!hex || !target) return undefined
@@ -121,20 +175,35 @@ export function resolveShot(
 
     // A torpedo goes with its target.
     const attackerHex = getHex(board, attackerCoords)
-    const spent = attackerHex?.piece?.torpedo ? attackerHex.piece : undefined
-    if (attackerHex && spent) {
+    const attacker = attackerHex?.piece
+    if (attackerHex && attacker?.torpedo) {
         attackerHex.piece = undefined
         hex.piece = undefined
-        return { target, damaged: false, spent }
+        return { target, damaged: false, spent: attacker }
     }
+
+    const recoil =
+        attackerHex && attacker && !destroyOutright && shotRecoils(attacker, target)
+            ? recoilOn(attackerHex, attacker)
+            : undefined
 
     const damaged = outcome === AttackOutcome.Damaged && !destroyOutright
     if (damaged) {
         const levelAfter = (target.level ?? PieceLevel.Two) - 1
         hex.piece = { ...target, level: levelAfter }
-        return { target, damaged: true, levelAfter }
+        return { target, damaged: true, levelAfter, ...(recoil ? { recoil } : {}) }
     }
 
     hex.piece = undefined
-    return { target, damaged: false }
+    return { target, damaged: false, ...(recoil ? { recoil } : {}) }
+}
+
+function recoilOn(attackerHex: { piece?: Piece }, attacker: Piece): ShotRecoil {
+    const levelAfter = powerOf(attacker) - 1
+    if (levelAfter < PieceLevel.One) {
+        attackerHex.piece = undefined
+        return { piece: attacker }
+    }
+    attackerHex.piece = { ...attacker, level: levelAfter }
+    return { piece: attacker, levelAfter }
 }

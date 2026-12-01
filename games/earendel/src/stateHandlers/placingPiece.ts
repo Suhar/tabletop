@@ -196,7 +196,11 @@ export class PlacingPieceStateHandler implements MachineStateHandler<
                 return (
                     gameState.pendingAttack === undefined &&
                     gameState.pendingExploration === undefined &&
-                    playerState.hasStoredEffect(TechnologyEffectKind.MoveFriendlyPiece) &&
+                    canUseCooldownEffect(
+                        gameState,
+                        playerId,
+                        TechnologyEffectKind.MoveFriendlyPiece
+                    ) &&
                     legalMovesFor(gameState.board, playerId).length > 0
                 )
             }
