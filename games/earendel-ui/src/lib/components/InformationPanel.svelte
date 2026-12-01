@@ -95,11 +95,9 @@
             gameSession.canHoldFire ||
             gameSession.isDrifting
     )
-    // When a cooldown or stored power may be played (rules.md, Ending a turn): before, between
-    // or after the turn's ships, and once they are down, before the turn ends.
-    let powerTiming = $derived(
-        gameSession.canEndTurn ? 'now, or end your turn' : 'before, between or after your ships'
-    )
+    // When a cooldown or stored power may be played (rules.md, Ending a turn): at any point of the
+    // turn, and once the ships are down, before the turn ends.
+    let powerTiming = $derived(gameSession.canEndTurn ? 'now, or end your turn' : 'any time')
 
     let myTint = $derived(gameSession.colors.getPlayerUiColor(gameSession.myPlayer?.id))
 
@@ -154,7 +152,7 @@
         {@render power(
             TechnologyEffectKind.MoveFriendlyPiece,
             !gameSession.choosingShift
-                ? `once: ${powerTiming}`
+                ? powerTiming
                 : gameSession.shiftFrom
                   ? 'Choose the empty hex to step into'
                   : 'Choose one of your pieces',
@@ -165,7 +163,7 @@
         {@render power(
             TechnologyEffectKind.WarpDrive,
             !gameSession.choosingWarp
-                ? `once: ${powerTiming}`
+                ? powerTiming
                 : gameSession.warpFrom
                   ? 'Choose the empty hex to come out on'
                   : 'Choose one of your pieces',
@@ -176,7 +174,7 @@
         {@render power(
             TechnologyEffectKind.DimensionalRift,
             !gameSession.choosingRift
-                ? `once: ${powerTiming}`
+                ? powerTiming
                 : gameSession.riftFrom
                   ? 'Choose the empty border hex to come out on'
                   : 'Choose one of your pieces on the border',
@@ -187,7 +185,7 @@
         {@render power(
             TechnologyEffectKind.SpoofedOrders,
             !gameSession.choosingSpoof
-                ? `once: ${powerTiming}`
+                ? powerTiming
                 : gameSession.spoofFrom
                   ? 'Choose the empty hex to send it into'
                   : "Choose a rival's piece beside one of yours",
@@ -204,35 +202,35 @@
     {#if gameSession.canUseColonyShip}
         {@render power(
             TechnologyEffectKind.ColonyShip,
-            gameSession.choosingColony ? 'Choose a planet you control' : `once: ${powerTiming}`,
+            gameSession.choosingColony ? 'Choose a planet you control' : powerTiming,
             gameSession.choosingColony
         )}
     {/if}
     {#if gameSession.canUseFactoryOverride}
         {@render power(
             TechnologyEffectKind.FactoryOverride,
-            `once: ${powerTiming} — draws two more ships to place`,
+            `${powerTiming} — draws two more ships to place`,
             false
         )}
     {/if}
     {#if gameSession.canUseAsteroidField}
         {@render power(
             TechnologyEffectKind.AsteroidField,
-            gameSession.choosingAsteroid ? 'Choose the ship to build' : `once: ${powerTiming}`,
+            gameSession.choosingAsteroid ? 'Choose the ship to build' : powerTiming,
             gameSession.choosingAsteroid
         )}
     {/if}
     {#if gameSession.canUseSecurityBreach}
         {@render power(
             TechnologyEffectKind.SecurityBreach,
-            gameSession.choosingBreach ? 'Choose an opponent' : `once: ${powerTiming}`,
+            gameSession.choosingBreach ? 'Choose an opponent' : powerTiming,
             gameSession.choosingBreach
         )}
     {/if}
     {#if gameSession.canUseBeyondTheFrontier}
         {@render power(
             TechnologyEffectKind.GrowBoard,
-            `once: ${powerTiming} — draws the tile and its ship`,
+            `${powerTiming} — draws the tile and its ship`,
             false
         )}
     {/if}

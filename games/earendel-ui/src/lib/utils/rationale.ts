@@ -123,14 +123,21 @@ function plainLines(action: GameAction): string[] {
                 'A Gamma Torpedo is the one thing that removes a station: a fighter placed as a torpedo destroys one station beside it and itself, through any escort.'
             )
         } else if (action.metadata.railgun) {
-            lines.push('The Railgun made the hit destroy its target outright, whatever its health.')
+            lines.push(
+                'The Railgun made the hit destroy its target outright, whatever its level, with no recoil.'
+            )
         } else if (action.metadata.damaged) {
             lines.push(
                 'A hit on a fighter above level 1 wears it down a level instead of destroying it; at level 1 the next hit destroys it.'
             )
         } else {
             lines.push(
-                'A fighter destroys any other ship of its own power or below with one hit; only an enemy fighter above level 1 is worn down instead.'
+                'A fighter destroys any other ship with one hit; only an enemy fighter above level 1 is worn down instead.'
+            )
+        }
+        if (action.metadata.recoil) {
+            lines.push(
+                'Firing on a stronger fighter recoils: the shooter loses a level as well, and a level 1 shooter is destroyed.'
             )
         }
     }

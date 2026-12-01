@@ -85,7 +85,8 @@ import {
     seedableHexes,
     SeedNebula,
     isDraftThree,
-    isEscorted,
+    escortHolds,
+    shotRecoilsAt,
     ruleInForce,
     bombardmentTargets,
     ChooseEventOrder,
@@ -704,11 +705,12 @@ export class EarendelGameSession extends GameSession<EarendelGameState, Hydrated
             })
         }
 
+        const me = this.myPlayer?.id
         if (
-            this.attackTargets.length > 0 &&
+            me &&
             !this.torpedoPending &&
             ruleInForce(board, TechnologyEffectKind.NoQuarter) &&
-            this.attackTargets.some((target) => isEscorted(board, target))
+            this.attackTargets.some((target) => escortHolds(board, target, me))
         ) {
             notes.push({
                 kind: TechnologyEffectKind.NoQuarter,
@@ -725,7 +727,6 @@ export class EarendelGameSession extends GameSession<EarendelGameState, Hydrated
             })
         }
 
-        const me = this.myPlayer?.id
         if (
             me &&
             this.isPlacing &&
@@ -769,6 +770,14 @@ export class EarendelGameSession extends GameSession<EarendelGameState, Hydrated
                 AttackOutcome.Damaged
         )
     })
+
+    private get firingOnStrongerCostsALevel(): boolean {
+        const pending = this.gameState.pendingAttack
+        if (!pending) return false
+        return this.attackTargets.some((coords) =>
+            shotRecoilsAt(this.gameState.board, pending.fighterCoords, coords)
+        )
+    }
 
     railgunWouldMatter(coords: AxialCoordinates): boolean {
         return this.railgunTargets.some((target) => sameCoordinates(target, coords))
@@ -1892,12 +1901,15 @@ export class EarendelGameSession extends GameSession<EarendelGameState, Hydrated
             }
             if (this.railgunArmed) {
                 return this.railgunTargets.length > 0
-                    ? 'Railgun armed — ringed targets are destroyed outright rather than damaged.'
+                    ? 'Railgun armed — ringed targets are destroyed outright rather than damaged, at no cost to your fighter.'
                     : 'Railgun armed, but nothing here needs it — every target dies to a plain shot.'
             }
-            return this.canArmRailgun
+            const choice = this.canArmRailgun
                 ? 'Your fighter may attack one adjacent piece, arm the Railgun first, or hold fire.'
                 : 'Your fighter may attack one adjacent piece, or hold fire.'
+            return this.firingOnStrongerCostsALevel
+                ? `${choice} Firing on a stronger fighter costs yours a level.`
+                : choice
         }
         if (this.spreading) {
             return this.spreadTargets.length > 1

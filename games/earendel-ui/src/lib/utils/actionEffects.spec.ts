@@ -94,6 +94,57 @@ describe('shots', () => {
         })
         expect(shotsOf(spread, before)).toEqual([{ coords: at(2, 0), destroyed: false }])
     })
+    it('blasts a shooter destroyed by recoil where it stood, but not one that only lost a level', () => {
+        const shooter = ship('shooter', 'a')
+        const before = board([
+            [at(0, 0), shooter],
+            [at(1, 0), ship('target', 'b')]
+        ])
+        const shot = (levelAfter?: number) =>
+            action({
+                type: ActionType.AttackPiece,
+                coords: at(1, 0),
+                metadata: {
+                    damaged: true,
+                    recoil: { piece: shooter, ...(levelAfter ? { levelAfter } : {}) }
+                }
+            })
+
+        expect(shotsOf(shot(), before)).toEqual([
+            { coords: at(1, 0), destroyed: false },
+            { coords: at(0, 0), destroyed: true }
+        ])
+        expect(shotsOf(shot(1), before)).toEqual([{ coords: at(1, 0), destroyed: false }])
+    })
+
+    it('blasts a spread’s shooter once when recoil destroys it', () => {
+        const shooter = ship('shooter', 'a')
+        const before = board([
+            [at(1, 0), shooter],
+            [at(0, 0), ship('left', 'b')],
+            [at(2, 0), ship('right', 'b')]
+        ])
+        const spread = action({
+            type: ActionType.AttackSpread,
+            targets: [at(0, 0), at(2, 0)],
+            metadata: {
+                hits: [
+                    {
+                        target: ship('left', 'b'),
+                        damaged: true,
+                        recoil: { piece: shooter, levelAfter: 1 }
+                    },
+                    { target: ship('right', 'b'), damaged: true, recoil: { piece: shooter } }
+                ]
+            }
+        })
+
+        expect(shotsOf(spread, before)).toEqual([
+            { coords: at(0, 0), destroyed: false },
+            { coords: at(2, 0), destroyed: false },
+            { coords: at(1, 0), destroyed: true }
+        ])
+    })
 })
 
 describe('piece moves', () => {

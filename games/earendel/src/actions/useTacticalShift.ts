@@ -14,6 +14,7 @@ import { getHex, hexKey } from '../model/board.js'
 import { PieceType } from '../model/pieces.js'
 import { TechnologyEffectKind } from '../model/technology.js'
 import { resolveArrival } from '../util/arrival.js'
+import { canUseCooldownEffect, startCooldown } from '../util/cooldowns.js'
 import { destinationsFrom } from '../util/movement.js'
 import {
     snapshotStanding,
@@ -51,8 +52,8 @@ export function isUseTacticalShift(action?: GameAction): action is UseTacticalSh
     return action?.type === ActionType.UseTacticalShift
 }
 
-// Tactical Shift (rules.md, Stored technologies): once, when its holder chooses, one of their
-// pieces steps into an adjacent empty space and counts as newly placed there.
+// Tactical Shift (rules.md, Cooldown effects): when its holder chooses, one of their pieces steps
+// into an adjacent empty space and counts as newly placed there.
 export class HydratedUseTacticalShift
     extends HydratableAction<typeof UseTacticalShift>
     implements UseTacticalShift
@@ -83,9 +84,7 @@ export class HydratedUseTacticalShift
         delete piece.surveying
         state.board.hexes[hexKey(this.to)].piece = piece
 
-        state
-            .getPlayerState(this.playerId)
-            .spendStoredEffect(TechnologyEffectKind.MoveFriendlyPiece)
+        startCooldown(state, this.playerId, TechnologyEffectKind.MoveFriendlyPiece)
 
         const { stationPoints, complex, probeDestinations } = resolveArrival(
             state,
@@ -112,9 +111,8 @@ export class HydratedUseTacticalShift
         if (state.pendingAttack) return 'A shot of yours is already waiting.'
         if (state.pendingExploration) return 'A planet of yours is still waiting to be explored.'
 
-        const playerState = state.getPlayerState(this.playerId)
-        if (!playerState.hasStoredEffect(TechnologyEffectKind.MoveFriendlyPiece)) {
-            return 'You have no Tactical Shift to use.'
+        if (!canUseCooldownEffect(state, this.playerId, TechnologyEffectKind.MoveFriendlyPiece)) {
+            return 'Your Tactical Shift is not ready.'
         }
 
         const piece = getHex(state.board, this.from)?.piece

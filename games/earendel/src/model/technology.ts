@@ -213,8 +213,8 @@ export const TECHNOLOGY_EFFECT_INFO: Record<
     [TechnologyEffectKind.MoveFriendlyPiece]: {
         name: 'Tactical Shift',
         ability:
-            'Once, now or later: move any friendly piece into an adjacent empty space. It counts as newly placed there: it scores, explores and attacks.',
-        timing: TechnologyTiming.Stored
+            'Move any friendly piece into an adjacent empty space. It counts as newly placed there: it scores, explores and attacks.',
+        timing: TechnologyTiming.Cooldown
     },
     [TechnologyEffectKind.GrowBoard]: {
         name: 'Beyond the Frontier',
@@ -281,7 +281,7 @@ export const TECHNOLOGY_EFFECT_INFO: Record<
     },
     [TechnologyEffectKind.Railgun]: {
         name: 'Railgun',
-        ability: "A fighter's attack destroys its target outright, whatever its health.",
+        ability: "A fighter's attack destroys its target outright, whatever its level, and never recoils.",
         timing: TechnologyTiming.Cooldown
     },
     [TechnologyEffectKind.FullTorpedoSpread]: {

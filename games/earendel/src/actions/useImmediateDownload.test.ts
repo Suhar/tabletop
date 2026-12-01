@@ -160,19 +160,19 @@ describe('Immediate Download', () => {
     })
 
     it('hands over a downloaded one-shot technology unspent, to use now or later', () => {
-        const { game, mover } = scenario(TechnologyEffectKind.MoveFriendlyPiece)
+        const { game, mover } = scenario(TechnologyEffectKind.WarpDrive)
         game.state.board.hexes[hexKey(at(0, 3))].piece = ship(mover, PieceType.Station)
 
         game.run(UseImmediateDownload, download(mover, at(2, 0), at(5, 0)))
 
-        // Tactical Shift arrives as a use to keep: nothing is owed, the turn carries on, and it
+        // Warp Drive arrives as a use to keep: nothing is owed, the turn carries on, and it
         // may be spent this turn or held.
         expect(game.state.pendingTechnology).toBeUndefined()
         expect(game.state.machineState).toBe(MachineState.PlacingPiece)
         expect(game.state.players.find((p) => p.playerId === mover)!.storedEffects).toContain(
-            TechnologyEffectKind.MoveFriendlyPiece
+            TechnologyEffectKind.WarpDrive
         )
-        expect(game.validActionsFor(mover)).toContain(ActionType.UseTacticalShift)
+        expect(game.validActionsFor(mover)).toContain(ActionType.UseWarpDrive)
     })
 
     it('refuses a planet out of reach, one already held, and an unexplored one', () => {

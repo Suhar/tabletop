@@ -489,6 +489,10 @@ export function playRandomGame(
             const target = shot?.metadata?.target
             if (fire && target && !shot?.metadata?.damaged && !granted(target)) piecesDestroyed++
             if (shot?.metadata?.torpedo) piecesDestroyed++
+            const recoil = shot?.metadata?.recoil
+            if (recoil && recoil.levelAfter === undefined && !granted(recoil.piece)) {
+                piecesDestroyed++
+            }
             if (shot?.metadata?.damaged) piecesDamaged++
             // Salvaged ships are in a bag again, where they are counted once more.
             piecesSalvaged += shot?.metadata?.salvaged?.length ?? 0

@@ -14,6 +14,7 @@ import { refreshStanding } from '../util/standing.js'
 import { ActionType } from '../definition/actions.js'
 
 import { Piece } from '../model/pieces.js'
+import { ShotRecoil } from '../model/attack.js'
 import { AttackOutcome, attackOutcomeAt, isTorpedoAt, resolveShot } from '../util/attack.js'
 import { canUseCooldownEffect, startCooldown } from '../util/cooldowns.js'
 import { TechnologyEffectKind } from '../model/technology.js'
@@ -43,6 +44,7 @@ export const AttackPieceMetadata = Type.Object({
         )
     ),
     levelAfter: Type.Optional(Type.Number()),
+    recoil: Type.Optional(ShotRecoil),
     // Bounty, the violet power: points for the enemy pieces destroyed.
     bounty: Type.Optional(Type.Number()),
     declined: Type.Optional(Type.Boolean())
@@ -111,7 +113,10 @@ export class HydratedAttackPiece
             state,
             [
                 ...(result.damaged ? [] : [{ piece: result.target, at: this.coords }]),
-                ...(result.spent ? [{ piece: result.spent, at: pending.fighterCoords }] : [])
+                ...(result.spent ? [{ piece: result.spent, at: pending.fighterCoords }] : []),
+                ...(result.recoil && result.recoil.levelAfter === undefined
+                    ? [{ piece: result.recoil.piece, at: pending.fighterCoords }]
+                    : [])
             ],
             this.playerId
         )
@@ -125,6 +130,7 @@ export class HydratedAttackPiece
             ...(result.damaged ? { damaged: true, levelAfter: result.levelAfter } : {}),
             ...(railgun ? { railgun: true } : {}),
             ...(result.spent ? { torpedo: result.spent } : {}),
+            ...(result.recoil ? { recoil: result.recoil } : {}),
             ...(salvaged.length > 0 ? { salvaged } : {})
         }
         this.metadata = { ...this.metadata, ...standingChanges(claims, state) }
@@ -146,7 +152,7 @@ export class HydratedAttackPiece
         }
 
         if (!pending.targets.some((target) => sameCoordinates(target, this.coords))) {
-            return 'That piece is out of reach, or too strong for this fighter to touch.'
+            return 'That piece is out of reach, or too well guarded for this fighter to touch.'
         }
 
         if (this.useRailgun) {
