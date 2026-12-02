@@ -105,8 +105,7 @@ describe('Full Torpedo Spread', () => {
 
     it('wears fighters down rather than destroying them, exactly as one shot would', () => {
         const { game, mover, other } = scenario()
-        // Two level 2 fighters: reachable by a level 3, but only damaged. On opposite sides of the
-        // ring, because adjacent fighters of one player escort each other.
+        // Two level 2 fighters: reachable by a level 3, but only damaged.
         game.state.board.hexes[hexKey(at(1, 0))].piece = ship(
             other,
             PieceType.Fighter,
@@ -132,6 +131,73 @@ describe('Full Torpedo Spread', () => {
 
         expect(game.state.board.hexes[hexKey(at(1, 0))].piece?.level).toBe(PieceLevel.One)
         expect(game.state.board.hexes[hexKey(at(-1, 0))].piece?.level).toBe(PieceLevel.One)
+    })
+
+    it('recoils once for each stronger fighter it hits, and stops when the shooter is lost', () => {
+        const { game, mover, other } = scenario()
+        const board = game.state.board
+        board.hexes[hexKey(at(0, 0))].piece = {
+            ...board.hexes[hexKey(at(0, 0))].piece!,
+            level: PieceLevel.Two
+        }
+        board.hexes[hexKey(at(1, 0))].piece = ship(other, PieceType.Fighter, PieceLevel.Three)
+        board.hexes[hexKey(at(-1, 0))].piece = ship(other, PieceType.Fighter, PieceLevel.Three)
+        game.state.pendingAttack = {
+            playerId: mover,
+            fighterCoords: at(0, 0),
+            targets: [at(1, 0), at(-1, 0), at(0, 1)]
+        }
+
+        const [spread] = game.run(AttackSpread, {
+            type: ActionType.AttackSpread,
+            playerId: mover,
+            targets: [at(1, 0), at(-1, 0), at(0, 1)]
+        })
+
+        const after = game.state.board
+        expect(after.hexes[hexKey(at(1, 0))].piece?.level).toBe(PieceLevel.Two)
+        expect(after.hexes[hexKey(at(-1, 0))].piece?.level).toBe(PieceLevel.Two)
+        expect(after.hexes[hexKey(at(0, 0))].piece).toBeUndefined()
+        expect(after.hexes[hexKey(at(0, 1))].piece).toBeDefined()
+        const hits = (spread as AttackSpread).metadata?.hits ?? []
+        expect(hits.map((hit) => hit.recoil?.levelAfter)).toEqual([1, undefined])
+        expect(hits[1].recoil).toBeDefined()
+    })
+
+    it('judges a later target’s escort at the level the shooter has left', () => {
+        const { game, mover, other } = scenario()
+        const board = game.state.board
+        board.hexes[hexKey(at(0, 0))].piece = {
+            ...board.hexes[hexKey(at(0, 0))].piece!,
+            level: PieceLevel.Two
+        }
+        board.hexes[hexKey(at(1, 0))].piece = ship(other, PieceType.Fighter, PieceLevel.Three)
+        // A probe under a level 1 guard: open to a level 2 shooter, closed to a level 1.
+        board.hexes[hexKey(at(-1, 0))].piece = ship(other, PieceType.Probe)
+        board.hexes[hexKey(at(-2, 0))] = {
+            coords: at(-2, 0),
+            tileId: 't1',
+            kind: HexKind.Open,
+            piece: ship(other, PieceType.Fighter, PieceLevel.One)
+        }
+        board.hexes[hexKey(at(0, 1))].piece = undefined
+        board.hexes[hexKey(at(-1, 1))].piece = undefined
+        game.state.pendingAttack = {
+            playerId: mover,
+            fighterCoords: at(0, 0),
+            targets: [at(1, 0), at(-1, 0)]
+        }
+
+        const [spread] = game.run(AttackSpread, {
+            type: ActionType.AttackSpread,
+            playerId: mover,
+            targets: [at(1, 0), at(-1, 0)]
+        })
+
+        const after = game.state.board
+        expect(after.hexes[hexKey(at(0, 0))].piece?.level).toBe(PieceLevel.One)
+        expect(after.hexes[hexKey(at(-1, 0))].piece).toBeDefined()
+        expect((spread as AttackSpread).metadata?.hits).toHaveLength(1)
     })
 
     it('refuses a spread of one - that is an ordinary shot', () => {

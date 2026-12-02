@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { AxialCoordinates } from '@tabletop/common'
 import { type EarendelBoard, HexKind, hexKey, PlanetColor } from '../model/board.js'
 import { type Piece, PieceLevel, PieceType } from '../model/pieces.js'
-import { TechnologyEffectKind } from '../model/technology.js'
+import { COOLDOWN_TURNS, TechnologyEffectKind } from '../model/technology.js'
+import { turnsUntilReady } from './cooldowns.js'
 import { destinationsFrom, legalMovesFor } from './movement.js'
 import { ActionType } from '../definition/actions.js'
 import { MachineState } from '../definition/states.js'
@@ -98,7 +99,7 @@ describe('destinationsFrom', () => {
 })
 
 describe('Tactical Shift', () => {
-    // The mover holds the technology with its one use unspent, and has drawn the turn's ship.
+    // The mover holds the technology, ready, and has drawn the turn's ship.
     function scenario() {
         const game = new TestGame()
         const mover = game.activePlayerId
@@ -131,29 +132,25 @@ describe('Tactical Shift', () => {
         to
     })
 
-    const storedShifts = (game: TestGame, playerId: string) =>
-        game.state.players
-            .find((p) => p.playerId === playerId)!
-            .storedEffects.filter((kind) => kind === TechnologyEffectKind.MoveFriendlyPiece).length
-
-    it('is gained as a use to keep, not a move owed at once', () => {
+    it('is gained ready, not as a move owed at once', () => {
         const { game, mover } = scenario()
 
         // Nothing interrupts the turn: the ship drawn is waiting for its hex as usual.
         expect(game.state.machineState).toBe(MachineState.PlacingPiece)
         expect(game.state.pendingTechnology).toBeUndefined()
-        expect(storedShifts(game, mover)).toBe(1)
         expect(game.validActionsFor(mover)).toContain(ActionType.UseTacticalShift)
     })
 
-    it('moves the piece, is spent, and leaves the turn where it was', () => {
+    it('moves the piece, starts its timer, and leaves the turn where it was', () => {
         const { game, mover } = scenario()
 
         game.run(UseTacticalShift, shift(mover, at(5, 5), at(6, 5)))
 
         expect(game.state.board.hexes[hexKey(at(5, 5))].piece).toBeUndefined()
         expect(game.state.board.hexes[hexKey(at(6, 5))].piece?.playerId).toBe(mover)
-        expect(storedShifts(game, mover)).toBe(0)
+        expect(turnsUntilReady(game.hydrated, mover, TechnologyEffectKind.MoveFriendlyPiece)).toBe(
+            COOLDOWN_TURNS
+        )
         expect(game.validActionsFor(mover)).not.toContain(ActionType.UseTacticalShift)
         // The turn is not over: the ship they drew is still owed a hex.
         expect(game.state.machineState).toBe(MachineState.PlacingPiece)
@@ -170,7 +167,7 @@ describe('Tactical Shift', () => {
             coords: at(7, 7),
             pieceSource: PieceSource.Bag
         })
-        // Unspent, with a piece that could step: the turn waits to see whether it is used.
+        // Ready, with a piece that could step: the turn waits to see whether it is used.
         expect(game.state.machineState).toBe(MachineState.EndingTurn)
         game.run(EndTurn, { type: ActionType.EndTurn, playerId: mover })
         game.run(PlacePiece, {
@@ -184,7 +181,6 @@ describe('Tactical Shift', () => {
         }
         game.run(DrawPieces, { type: ActionType.DrawPieces, playerId: mover })
 
-        expect(storedShifts(game, mover)).toBe(1)
         game.run(UseTacticalShift, shift(mover, at(5, 5), at(6, 5)))
         expect(game.state.board.hexes[hexKey(at(6, 5))].piece?.playerId).toBe(mover)
     })
@@ -233,7 +229,7 @@ describe('Tactical Shift', () => {
         })
     })
 
-    it('refuses a step that isn’t adjacent, a rival’s piece, and a second use', () => {
+    it('refuses a step that isn’t adjacent, a rival’s piece, and a use before it is ready', () => {
         const { game, mover } = scenario()
         const other = game.state.players.find((p) => p.playerId !== mover)!.playerId
         game.state.board.hexes[hexKey(at(9, 9))].piece = ship(other, PieceType.Station)
@@ -253,7 +249,9 @@ describe('Tactical Shift', () => {
         ])
 
         expect(game.validActionsFor(mover)).not.toContain(ActionType.UseTacticalShift)
-        // Kept, for a turn when something can move.
-        expect(storedShifts(game, mover)).toBe(1)
+        // Its timer has not started: it waits for a turn when something can move.
+        expect(turnsUntilReady(game.hydrated, mover, TechnologyEffectKind.MoveFriendlyPiece)).toBe(
+            0
+        )
     })
 })

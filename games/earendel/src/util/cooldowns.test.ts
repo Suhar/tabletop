@@ -249,9 +249,7 @@ describe('Railgun', () => {
         expect(game.state.board.hexes[hexKey(at(1, 0))].piece).toBeUndefined()
     })
 
-    it('does not extend a fighter’s reach', () => {
-        // A Railgun changes what a hit does, not what can be hit. An equal fighter is reachable
-        // anyway, so the demonstration is a level 2 firing at a level 3.
+    it('destroys a stronger fighter outright, at no cost to the shooter', () => {
         const game = new TestGame()
         const mover = game.activePlayerId
         const other = game.state.players.find((p) => p.playerId !== mover)!.playerId
@@ -278,7 +276,15 @@ describe('Railgun', () => {
             pieceSource: PieceSource.Bag
         })
 
-        // No shot was ever on offer, so the turn never stopped to ask.
-        expect(game.state.pendingAttack).toBeUndefined()
+        const [shot] = game.run(AttackPiece, {
+            type: ActionType.AttackPiece,
+            playerId: mover,
+            coords: at(1, 0),
+            useRailgun: true
+        })
+
+        expect(game.state.board.hexes[hexKey(at(1, 0))].piece).toBeUndefined()
+        expect(game.state.board.hexes[hexKey(at(0, 0))].piece?.level).toBe(PieceLevel.Two)
+        expect((shot as AttackPiece).metadata?.recoil).toBeUndefined()
     })
 })

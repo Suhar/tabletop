@@ -95,7 +95,7 @@ export const RULES_HELP: Record<RulesTopic, RulesHelp> = {
         title: 'Starting your turn',
         lead: 'Click your bag to draw three ships. The first thing you then do is discard one of them; the others you place.',
         points: [
-            'Any claim you staked last turn is settled first: if your probes lead on that planet, its technology is yours and those probes go into orbit.',
+            'Any claim you staked last turn is settled first: if your probes lead on that planet, its technology is yours and those probes go into orbit around it, leaving the board for good.',
             'Your bag is hidden, but the ships you draw are shown to everyone.',
             'Drawing shows you something new, so it cannot be undone.'
         ]
@@ -124,7 +124,7 @@ export const RULES_HELP: Record<RulesTopic, RulesHelp> = {
         points: [
             'A placed probe may survey one adjacent planet, whether it is explored or not, as long as its level exceeds that of all opponents.',
             'A level 3 probe turns up three technologies to choose from; a level 2 turns up two.',
-            'A survey does not gain the technology immediately. You gain it at the start of your next turn, and only if your probe(s) still lead there.',
+            'A survey does not gain the technology immediately. You gain it at the start of your next turn, and only if your probe(s) still lead there. The probes that win it then leave the board for good.',
             'A clear straight line to one of your own stations, at any distance, keeps a probe from being shot. A clear line between two of one rival’s stations closes the hexes between them to your probes.'
         ]
     },
@@ -132,9 +132,9 @@ export const RULES_HELP: Record<RulesTopic, RulesHelp> = {
         title: 'Placing a fighter',
         lead: 'When a fighter is placed, it may be able to fire on a neighbor.',
         points: [
-            'A shot destroys a probe outright. Against a fighter of its own level or lower it knocks the target down one level, and a level 1 fighter is destroyed. A stronger fighter is out of reach.',
-            'Stations cannot be shot at all.',
-            'Any ship with a friendly fighter beside it is escorted and cannot be shot. Neither can a probe with a clear straight line to one of its own stations, at any distance.',
+            'A shot destroys a probe outright. Against a fighter it knocks the target down one level, and a level 1 fighter is destroyed. Stations cannot be shot at all.',
+            'Firing on a stronger fighter costs your fighter a level too; a level 1 fighter that does so is destroyed.',
+            'A ship is escorted by the combined levels of the friendly fighters beside it. It can be shot only when your fighters beside it, the one just placed included, add up to more. A probe with a clear straight line to one of its own stations cannot be shot at all.',
             'A fighter also counts its level toward control of every planet it touches.'
         ]
     },
@@ -161,7 +161,7 @@ export const RULES_HELP: Record<RulesTopic, RulesHelp> = {
         lead: 'Your probe is beside a planet where your probes lead. Survey it, or skip.',
         points: [
             'Surveying an unexplored planet turns up as many technologies as the probe’s level, and you choose which one the planet will hold. An explored planet offers only the one it already holds.',
-            'Either way you stake a claim, which pays at the start of your next turn if your probes still lead there.',
+            'Either way you stake a claim, which pays at the start of your next turn if your probes still lead there. When it pays, your probes counting on this planet leave the board for good, and their hexes are free again.',
             'A probe that surveys is committed: from now on its survey power counts on that planet alone, not on any other planet it touches.',
             'Skipping stakes nothing, but leaves the probe counting 1 for control on every planet beside it.'
         ]
@@ -171,7 +171,7 @@ export const RULES_HELP: Record<RulesTopic, RulesHelp> = {
         lead: 'Your probe has surveyed the planet. Tech cards were drawn until enough of them matched the planet type.',
         points: [
             'Choose which of these technologies the planet will hold; hover each to read it.',
-            'You are staking a claim, not taking it. The technology becomes yours at the start of your next turn, if your probes still lead on this planet then.',
+            'You are staking a claim, not taking it. The technology becomes yours at the start of your next turn, if your probes still lead on this planet then, and the probes that won it leave the board for good.',
             'The planet keeps the technology you choose for the rest of the game, and any player may claim it there later.',
             'The ones you pass over go to the discard pile.'
         ]
@@ -180,7 +180,7 @@ export const RULES_HELP: Record<RulesTopic, RulesHelp> = {
         title: 'Firing',
         lead: 'Your fighter may fire on one highlighted enemy beside it, or hold fire.',
         points: [
-            'A probe is destroyed. A fighter loses a level, and a level 1 fighter is destroyed. Only the highlighted pieces are in reach: stations, anything with a friendly fighter beside it, and probes with a clear straight line to one of their own stations never are.',
+            'A probe is destroyed. A fighter loses a level, and a level 1 fighter is destroyed. Firing on a stronger fighter costs your fighter a level too. Only the highlighted pieces are in reach: stations, anything whose escorting fighters match or outweigh your fighters beside it, and probes with a clear straight line to one of their own stations never are.',
             'A destroyed ship is out of the game, and the hex it stood on is free again.',
             'Control of the planets beside it is counted again without it, and a claim ends if the probes behind it no longer lead.',
             'Firing is never required.'
@@ -281,7 +281,7 @@ const POWER_TIP: Record<Power, string> = {
     [Power.Spread]:
         'Tick any or all of the highlighted targets, then fire: every one of them is hit by the same fighter.',
     [Power.Railgun]:
-        'It only matters against a fighter the shot would otherwise just damage. The game will not spend it on a shot that kills anyway.',
+        'It destroys any fighter the shot would otherwise just damage, a stronger one included, and the shot does not recoil. The game will not spend it on a shot that kills anyway.',
     [Power.Torpedo]:
         'Arm it, then place the fighter beside a station or Bastion. The fighter and that piece are both destroyed, whoever owns it.',
     [Power.Asteroid]:
@@ -496,12 +496,11 @@ const ROUTES_HELP: RulesHelp = {
 
 const ROUTE_POWERS_HELP: RulesHelp = {
     title: 'Trade route powers',
-    lead: "While you have a trade route of a color, you have that color's power. Lose your last route of that color and the power goes with it.",
+    lead: "While you have a trade route between planets of one kind, you have that kind's power, named here by the planets' category. Lose your last such route and the power goes with it.",
     points: PLANET_COLORS.map((color) => {
         const power = ROUTE_POWER_INFO[color]
         const theme = TECHNOLOGY_CATEGORY_INFO[categoryOfColor(color)].name
-        const colorName = color.charAt(0).toUpperCase() + color.slice(1)
-        return `${colorName} (${theme}), ${power.name}: ${power.ability}`
+        return `${theme}, ${power.name}: ${power.ability}`
     })
 }
 

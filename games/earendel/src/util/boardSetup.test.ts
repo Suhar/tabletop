@@ -3,7 +3,7 @@ import { Prng } from '@tabletop/common'
 import { HexKind, hexKey, neighborsOf } from '../model/board.js'
 import { TILE_HEX_OFFSETS } from '../model/tile.js'
 import {
-    BLANK_TILES_PER_PLAYER,
+    BLANK_TILES,
     buildStartingBoard,
     MIN_PARTNER_GAP,
     PLANETS_PER_TILE,
@@ -123,13 +123,14 @@ describe('buildStartingBoard', () => {
             byTile.set(hex.tileId, [...(byTile.get(hex.tileId) ?? []), hex.kind])
         }
 
-        expect(byTile.size).toBe(4 * (TILES_PER_PLAYER + BLANK_TILES_PER_PLAYER))
+        expect(byTile.size).toBe(4 * TILES_PER_PLAYER + BLANK_TILES)
         const planetCounts = [...byTile.values()].map((kinds) => {
             expect(kinds).toHaveLength(TILE_HEX_OFFSETS.length)
             return kinds.filter((kind) => kind === HexKind.Planet).length
         })
-        // One blank tile per player, of open space alone; every other tile has its planets.
-        expect(planetCounts.filter((count) => count === 0)).toHaveLength(4 * BLANK_TILES_PER_PLAYER)
+        // One blank tile, of open space alone, whatever the player count; every other tile has
+        // its planets.
+        expect(planetCounts.filter((count) => count === 0)).toHaveLength(BLANK_TILES)
         expect(planetCounts.filter((count) => count === PLANETS_PER_TILE)).toHaveLength(
             4 * TILES_PER_PLAYER
         )
@@ -137,7 +138,7 @@ describe('buildStartingBoard', () => {
 
     it('adds no blank tiles when asked for none', () => {
         const board = buildStartingBoard(3, new Prng({ seed: 7, invocations: 0 }), {
-            blankTilesPerPlayer: 0
+            blankTiles: 0
         })
         const tiles = new Set(Object.values(board.hexes).map((hex) => hex.tileId))
         const planets = Object.values(board.hexes).filter((hex) => hex.kind === HexKind.Planet)

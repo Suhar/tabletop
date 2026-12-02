@@ -119,8 +119,8 @@ it scores nothing in a complex, is not linked by girders, and placing it scores 
 
 ## Setup
 
-The board starts as **5 planet tiles and 1 blank tile per player**, so that each of the five
-planet colors is on the board **once per player**, the blank tiles falling at
+The board starts as **5 planet tiles per player and 1 blank tile in all**, so that each of the
+five planet colors is on the board **once per player**, the blank tile falling at
 random among the rest, grown outward from a single tile: each further tile
 is laid, at any rotation, where it touches the board most and strays least from its middle,
 with a little chance mixed in, so the map is one compact, irregular cluster with no enclosed
@@ -232,8 +232,8 @@ Once the turn's ships are placed and everything they triggered is resolved, the 
 once** — unless the player holds a technology they could still use and that has something to
 act on: a ready **Updated Logistics** with a fighter in reach of a target, a ready **Tactical
 Feint** with an enemy beside one of their ships, a ready **Trade Route Wormhole** with a ship that
-has a route, an unspent **Immediate Download** with a technology in reach to take, an unspent
-**Tactical Shift** with a piece that can step, an unspent **Spoofed Orders** with a rival piece
+has a route, a ready **Tactical Shift** with a piece that can step, an unspent **Immediate
+Download** with a technology in reach to take, an unspent **Spoofed Orders** with a rival piece
 to send, or an unspent **Beyond the Frontier** with a tile left to draw and room to lay it.
 
 Then the turn waits: the player may **use one of them**, or **end the turn**. After a
@@ -294,20 +294,7 @@ point a technology may be used (before, between or after the turn's ships, once 
 discard is made, or at the end of the turn). Nothing forces it out, and a use that has nothing
 to act on cannot be spent and is simply kept.
 
-The first is **Tactical Shift**: _once, now or later: move any friendly piece into any adjacent
-empty space._
-
-- The piece must be the player's **own**, and the destination adjacent, open space, and empty.
-- **The piece counts as newly placed where it lands.** Everything a placement triggers
-  happens: a station pays its group, a chain it completes scores, a probe may survey a planet
-  it now leads beside, a fighter fires, a terraformer may terraform. Position changes too, and
-  so who holds the planets at either end of the step — which can hand a technology to a player
-  who had nothing to do with it.
-- A probe still cannot step into a space closed by an enemy station blockade. That rule closes
-  the space itself, not the act of placing.
-- It is never owed. While no friendly piece can step anywhere it cannot be used, and it waits.
-
-The second is **Beyond the Frontier**: _once, now or later: draw a tile from the supply and lay
+The first is **Beyond the Frontier**: _once, now or later: draw a tile from the supply and lay
 it, then draw a ship and place it on that tile._
 
 - Using it draws the tile and the ship that will follow it, both face up, there and then: the
@@ -338,7 +325,7 @@ fixed orientation cannot.
 The tile supply holds **two tiles per player**, each with a random planet position and color.
 It is **face-down**: nobody sees a tile until it is drawn.
 
-The third is **Spoofed Orders**: _once, now or later: move a rival's piece that stands beside
+The second is **Spoofed Orders**: _once, now or later: move a rival's piece that stands beside
 one of yours into an adjacent empty space._
 
 - The piece must be a **rival's**, of any kind, and must stand **beside one of the player's own
@@ -459,7 +446,7 @@ a planet that changes hands after its claim has ripened does exactly that — so
 rule to make sense of.
 
 Whatever is downloaded arrives ready: a cooldown power, a granted piece, or a one-shot
-technology such as Tactical Shift or Beyond the Frontier, which may be spent the same turn or
+technology such as Warp Drive or Beyond the Frontier, which may be spent the same turn or
 kept.
 
 It is spent **from the planet holding it**, and that planet is where the three hexes are counted
@@ -522,14 +509,33 @@ the power, not to the card.
 which of their powers is on which clock. A power that genuinely wants a different rhythm should
 have a different _timing_ rather than its own number.
 
-The first is **Railgun**: _a fighter's attack destroys its target outright,
+**Tactical Shift**: _move any friendly piece into any adjacent empty space._
+
+It may be used at any point a technology may be (before, between or after the turn's ships,
+once the draft discard is made, or at the end of the turn). Using it starts its timer, so it is
+unavailable on the owner's next two turns and ready again on the third.
+
+- The piece must be the player's **own**, and the destination adjacent, open space, and empty.
+- **The piece counts as newly placed where it lands.** Everything a placement triggers
+  happens: a station pays its group, a chain it completes scores, a probe may survey a planet
+  it now leads beside, a fighter fires, a terraformer may terraform. Position changes too, and
+  so who holds the planets at either end of the step — which can hand a technology to a player
+  who had nothing to do with it.
+- A probe still cannot step into a space closed by an enemy station blockade. That rule closes
+  the space itself, not the act of placing.
+- It is never owed. While no friendly piece can step anywhere it cannot be used, and its timer
+  does not start.
+
+**Railgun**: _a fighter's attack destroys its target outright,
 whatever its health._
 
 Armed before a shot, it turns what would have been damage into a kill. Used on a turn, it is
 unavailable on the owner's next two turns and ready again on the third.
 
-- It changes what a hit **does**, not what can be **hit**. A fighter still needs strictly more
-  power to touch anything, so an equal or bigger fighter remains out of reach.
+- It kills **any** enemy fighter in reach, a stronger one included, and the shot **does not
+  recoil**: a level 2 fighter with a Railgun removes a level 3 and keeps its own level.
+- It changes what a hit **does**, not what can be **hit**. An escort that holds still holds, and
+  a station, a bastion or a carrier out of the fighter's reach stays out of reach.
 - It cannot be spent on a shot that would destroy the target anyway — that would start the timer
   for nothing, so the game refuses rather than letting it be wasted. Arming it therefore means
   _use it if it helps_: fire on a probe with the Railgun armed and the probe simply dies to the
@@ -680,12 +686,25 @@ Other piece types resolve their own effects on placement; only probes explore.
 
 ### Fighters destroy
 
-A fighter arrives shooting. On being placed, it **may fire on one adjacent piece of its own
-power or below**. A level 2 fighter can wear down another level 2; only a fighter _above_ it is
-out of reach.
+A fighter arrives shooting. On being placed, it **may fire on one adjacent enemy piece**,
+whatever that piece's level. Firing on a fighter of its own level or below is free. Firing on a
+**stronger** fighter **recoils**: the shooter takes 1 damage as well.
 
-Equal fighters used to be safe from each other, which made a level 3 the only piece on the board
-worth having and left two level 2s staring at each other indefinitely.
+- The recoil is paid whenever the target is a fighter of a higher level than the shooter,
+  judged as the shot is fired. Both fighters lose a level.
+- A **level 1** fighter that fires on a stronger one is **destroyed** by the recoil, after its
+  hit lands. Fighters are never drawn at level 1, so one only comes to fire by being woken with
+  Updated Logistics or by arriving again: a Tactical Shift, a Tactical Feint, a Warp Drive, a
+  Dimensional Rift or a Trade Route Wormhole.
+- A fighter lost to recoil counts as destroyed by **the owner of the fighter it fired on**.
+  That decides which Salvage Drone claims it when drones are equally near. No bounty is paid
+  for it.
+- The escort is judged at the shooter's level **before** the recoil.
+- A **Railgun** shot never recoils.
+
+Stronger fighters used to be out of reach, which made a level 3 the only piece on the board
+worth having: a player who drew level 2s had no answer to one. Now nothing is beyond a shot, but
+shooting upward costs the shooter a level of control and of escort.
 
 What the shot does depends on the target:
 
@@ -703,18 +722,37 @@ fighter placed as a torpedo, which goes with the station it strikes.
 
 ### Escort
 
-**A piece standing next to a fighter of its own side cannot be attacked at all** — not damaged,
-not destroyed, by any shot, at any time. The one thing that pierces an escort is a **Gamma
-Torpedo**: a blast rather than a shot, which takes a station whoever stands beside it.
+**A piece is escorted by the fighters of its own side standing next to it**, to the sum of
+their levels. A fighter may shoot it only when the shooting player's own fighters beside the
+piece, the shooter included, add up to **more** than that escort. On a tie the escort holds, and
+the piece cannot be attacked at all — not damaged, not destroyed.
+
+- Only the **shooting player's** fighters count against an escort. Two rivals do not pool their
+  fighters against a third.
+- A fighter counts at its **current level**, so one worn down to level 1 escorts, and presses,
+  with 1.
+- A fighter that landed on an earlier turn still counts toward a later shot at its neighbor,
+  though it does not fire again itself.
+- A gate pair joins hexes for the escort, not for the attack: escorting fighters count through
+  the gates, attacking fighters only from the hexes beside the piece.
+- Breaking the escort only opens the shot. A fighter hit is still worn down a level rather
+  than removed, and firing on a stronger fighter still recoils on the shooter.
+
+A probe guarded by a level 2 fighter is safe from a lone level 2 fighter (2 against 2). A level
+3 fighter takes it, and so does a level 2 arriving where its owner already has a level 1 beside
+the probe (3 against 2).
+
+The one thing that ignores an escort is a **Gamma Torpedo**: a blast rather than a shot, which
+takes a station whoever stands beside it.
 
 This is what makes a fighter more than a gun. A lone fighter threatens its six neighbors. Two
-fighters side by side cover each other and cannot be touched by anything. A fighter parked
-beside a station makes that whole hex safe, and a fighter beside a probe lets the probe hold a
-planet without fear.
+fighters side by side cover each other, each to the other's level, and a fighter beside a probe
+lets the probe hold a planet until a rival brings more force than the guard.
 
 A fighter does **not** escort itself: a lone fighter is as exposed as anything else. So an
-escorted line can only be attacked at its ends — and if both ends are themselves escorted, it
-cannot be attacked at all, and must be gone around rather than through.
+escorted line is weakest at its ends, where one fighter stands guard, and strongest in the
+middle, where two do. Nothing is beyond reach, but a well-guarded piece takes several fighters,
+and so several turns, to break.
 
 The cost is that escorting spends a fighter on standing still. A fighter guarding a station is
 not out threatening anything, and the six hexes it could have been contesting go uncontested.
@@ -901,12 +939,17 @@ planet to a third party, or open a blockade of your own, so a player choosing tw
 targets is playing the rule rather than under-using it. A spread of one is refused — that is an
 ordinary shot, and it should not cost three turns of a power.
 
-Each hit is resolved exactly as a single shot is, so an escorted neighbor is untouched, a fighter
-of equal or lower level is worn down rather than removed, and a station is immune. What makes it a
+Each hit is resolved exactly as a single shot is, so a neighbor whose escort holds is
+untouched, a fighter is worn down rather than removed, and a station is immune. What makes it a
 spread is only that it happens more than once, from one attack, for one cooldown.
 
 The hits land **in the order chosen**, and that can matter: if one target was escorting another,
-shooting the guard first opens up its neighbor. The volley is not simultaneous.
+shooting the guard first weakens or opens up its neighbor. The volley is not simultaneous.
+
+Each hit on a **stronger** fighter recoils separately, so a spread into several of them costs
+the shooter a level apiece. Every level lost makes the next target stronger by comparison and
+its escort harder to outweigh, and a shooter destroyed by recoil fires no further: the targets
+still to come are left untouched.
 
 **Tactical Feint**: _swap one of your ships with an adjacent enemy ship. Your ship counts as newly
 placed._
@@ -925,8 +968,9 @@ hand another player a free arrival.
 Two consequences worth stating, because both are deliberate:
 
 - **A feint reaches an escorted ship.** The escort rule protects against _attacks_, and a swap is
-  not an attack. So this is the answer to a cluster that cannot be shot into — and note that
-  displacing the escorting fighter can open its neighbors up to the shot that follows.
+  not an attack. So this is one answer to a cluster whose escort you cannot outweigh — and note
+  that displacing an escorting fighter weakens the escort of its neighbors for the shot that
+  follows.
 - **A feint ignores a station blockade.** A hex closed to your probes is closed to _placing_ one
   there; a swap is not a placement, and every swap target hex is occupied anyway, so the blockade
   check never had a hex to apply to. Worth revisiting if blockades turn out to matter more than

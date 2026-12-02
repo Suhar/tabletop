@@ -4,7 +4,13 @@ import { ActionType } from '../definition/actions.js'
 import { MachineState } from '../definition/states.js'
 import { type EarendelBoard, HexKind, hexKey, PlanetColor } from '../model/board.js'
 import { type Piece, PieceLevel, PieceType, powerOf } from '../model/pieces.js'
-import { attackableTargets } from '../util/attack.js'
+import {
+    attackableTargets,
+    attackingPower,
+    escortPower,
+    resolveShot,
+    shotRecoilsAt
+} from '../util/attack.js'
 import { PieceSource, PlacePiece } from '../actions/placePiece.js'
 import { DrawPieces } from '../actions/drawPieces.js'
 import { AttackPiece } from '../actions/attackPiece.js'
@@ -215,38 +221,184 @@ describe('a fighter arriving', () => {
         expect((shot as AttackPiece).metadata?.damaged).toBeUndefined()
     })
 
-    it('reaches an equal fighter, but never one above it', () => {
-        // A fighter reaches its own level or below, so equal fighters are never safe from each
-        // other.
-        const board = boardOf([
+    it('reaches an equal fighter, and one above it', () => {
+        const equals = boardOf([
             [at(0, 0), { ship: ship('p1', PieceType.Fighter, PieceLevel.Two) }],
             [at(1, 0), { ship: ship('p2', PieceType.Fighter, PieceLevel.Two) }]
         ])
+        expect(attackableTargets(equals, at(0, 0), 'p1')).toEqual([at(1, 0)])
+        expect(attackableTargets(equals, at(1, 0), 'p2')).toEqual([at(0, 0)])
 
-        expect(attackableTargets(board, at(0, 0), 'p1')).toEqual([at(1, 0)])
-        expect(attackableTargets(board, at(1, 0), 'p2')).toEqual([at(0, 0)])
+        const unequal = boardOf([
+            [at(0, 0), { ship: ship('p1', PieceType.Fighter, PieceLevel.Two) }],
+            [at(1, 0), { ship: ship('p2', PieceType.Fighter, PieceLevel.Three) }]
+        ])
+        expect(attackableTargets(unequal, at(0, 0), 'p1')).toEqual([at(1, 0)])
+        expect(attackableTargets(unequal, at(1, 0), 'p2')).toEqual([at(0, 0)])
     })
 
-    it('still cannot touch a fighter above it', () => {
+    it('recoils only from a shot at a stronger fighter', () => {
+        const board = boardOf([
+            [at(0, 0), { ship: ship('p1', PieceType.Fighter, PieceLevel.Two) }],
+            [at(1, 0), { ship: ship('p2', PieceType.Fighter, PieceLevel.Three) }],
+            [at(-1, 0), { ship: ship('p2', PieceType.Fighter, PieceLevel.Two) }],
+            [at(0, -1), { ship: ship('p2', PieceType.Probe, PieceLevel.Three) }]
+        ])
+
+        expect(shotRecoilsAt(board, at(0, 0), at(1, 0))).toBe(true)
+        expect(shotRecoilsAt(board, at(0, 0), at(-1, 0))).toBe(false)
+        expect(shotRecoilsAt(board, at(0, 0), at(0, -1))).toBe(false)
+    })
+
+    it('damages both fighters when the weaker one fires', () => {
         const board = boardOf([
             [at(0, 0), { ship: ship('p1', PieceType.Fighter, PieceLevel.Two) }],
             [at(1, 0), { ship: ship('p2', PieceType.Fighter, PieceLevel.Three) }]
         ])
 
-        expect(attackableTargets(board, at(0, 0), 'p1')).toEqual([])
-        // And the bigger one reaches down freely.
-        expect(attackableTargets(board, at(1, 0), 'p2')).toEqual([at(0, 0)])
+        const result = resolveShot(board, at(0, 0), at(1, 0))
+
+        expect(result?.damaged).toBe(true)
+        expect(result?.recoil?.levelAfter).toBe(1)
+        expect(board.hexes[hexKey(at(1, 0))].piece?.level).toBe(PieceLevel.Two)
+        expect(board.hexes[hexKey(at(0, 0))].piece?.level).toBe(PieceLevel.One)
     })
 
-    it('cannot touch anything standing next to a fighter of its own side', () => {
-        // The escort rule. p2's probe would be easy prey, but a fighter of theirs is beside it.
+    it('destroys a level 1 fighter that fires on a stronger one', () => {
+        const board = boardOf([
+            [at(0, 0), { ship: ship('p1', PieceType.Fighter, PieceLevel.One) }],
+            [at(1, 0), { ship: ship('p2', PieceType.Fighter, PieceLevel.Two) }]
+        ])
+
+        const result = resolveShot(board, at(0, 0), at(1, 0))
+
+        expect(result?.recoil).toEqual({ piece: ship('p1', PieceType.Fighter, PieceLevel.One) })
+        expect(board.hexes[hexKey(at(0, 0))].piece).toBeUndefined()
+        expect(board.hexes[hexKey(at(1, 0))].piece?.level).toBe(PieceLevel.One)
+    })
+
+    it('lets a Railgun destroy a stronger fighter without recoil', () => {
+        const board = boardOf([
+            [at(0, 0), { ship: ship('p1', PieceType.Fighter, PieceLevel.Two) }],
+            [at(1, 0), { ship: ship('p2', PieceType.Fighter, PieceLevel.Three) }]
+        ])
+
+        const result = resolveShot(board, at(0, 0), at(1, 0), true)
+
+        expect(result?.damaged).toBe(false)
+        expect(result?.recoil).toBeUndefined()
+        expect(board.hexes[hexKey(at(1, 0))].piece).toBeUndefined()
+        expect(board.hexes[hexKey(at(0, 0))].piece?.level).toBe(PieceLevel.Two)
+    })
+
+    it('records the recoil on the shot', () => {
+        const game = new TestGame()
+        const mover = game.activePlayerId
+        const other = game.state.players.find((p) => p.playerId !== mover)!.playerId
+
+        game.state.board = boardOf([
+            [at(0, 0), {}],
+            [at(1, 0), { ship: ship(other, PieceType.Fighter, PieceLevel.Three) }],
+            [at(5, 5), {}]
+        ])
+        game.state.technologyDeck = stackedBag([])
+        game.stackBags((playerId) => [
+            ship(playerId, PieceType.Fighter, PieceLevel.Two),
+            ship(playerId, PieceType.Station)
+        ])
+
+        game.run(PlacePiece, {
+            type: ActionType.PlacePiece,
+            playerId: mover,
+            coords: at(0, 0),
+            pieceSource: PieceSource.Bag
+        })
+        const [shot] = game.run(AttackPiece, {
+            type: ActionType.AttackPiece,
+            playerId: mover,
+            coords: at(1, 0)
+        })
+
+        expect((shot as AttackPiece).metadata?.recoil?.levelAfter).toBe(1)
+        expect(game.state.board.hexes[hexKey(at(0, 0))].piece?.level).toBe(PieceLevel.One)
+        expect(game.state.board.hexes[hexKey(at(1, 0))].piece?.level).toBe(PieceLevel.Two)
+    })
+
+    it('cannot touch a piece whose escort matches its power', () => {
+        const board = boardOf([
+            [at(0, 0), { ship: ship('p1', PieceType.Fighter, PieceLevel.Two) }],
+            [at(1, 0), { ship: ship('p2', PieceType.Probe) }],
+            [at(2, 0), { ship: ship('p2', PieceType.Fighter, PieceLevel.Two) }]
+        ])
+
+        expect(attackableTargets(board, at(0, 0), 'p1')).toEqual([])
+    })
+
+    it('breaks an escort it outweighs', () => {
         const board = boardOf([
             [at(0, 0), { ship: ship('p1', PieceType.Fighter, PieceLevel.Three) }],
             [at(1, 0), { ship: ship('p2', PieceType.Probe) }],
             [at(2, 0), { ship: ship('p2', PieceType.Fighter, PieceLevel.Two) }]
         ])
 
+        expect(attackableTargets(board, at(0, 0), 'p1')).toEqual([at(1, 0)])
+    })
+
+    it('adds the attacker’s other fighters beside the target to the shot', () => {
+        const board = boardOf([
+            [at(0, 0), { ship: ship('p1', PieceType.Fighter, PieceLevel.Two) }],
+            [at(1, 0), { ship: ship('p2', PieceType.Probe) }],
+            [at(2, 0), { ship: ship('p2', PieceType.Fighter, PieceLevel.Two) }],
+            [at(1, 1), { ship: ship('p1', PieceType.Fighter, PieceLevel.One) }]
+        ])
+
+        expect(attackableTargets(board, at(0, 0), 'p1')).toEqual([at(1, 0)])
+    })
+
+    it('adds up every escorting fighter', () => {
+        const board = boardOf([
+            [at(0, 0), { ship: ship('p1', PieceType.Fighter, PieceLevel.Three) }],
+            [at(1, 0), { ship: ship('p2', PieceType.Probe) }],
+            [at(2, 0), { ship: ship('p2', PieceType.Fighter, PieceLevel.Two) }],
+            [at(1, 1), { ship: ship('p2', PieceType.Fighter, PieceLevel.One) }]
+        ])
+
         expect(attackableTargets(board, at(0, 0), 'p1')).toEqual([])
+    })
+
+    it('does not pool a third player’s fighters with the attacker’s', () => {
+        const board = boardOf([
+            [at(0, 0), { ship: ship('p1', PieceType.Fighter, PieceLevel.Two) }],
+            [at(1, 0), { ship: ship('p2', PieceType.Probe) }],
+            [at(2, 0), { ship: ship('p2', PieceType.Fighter, PieceLevel.Two) }],
+            [at(1, 1), { ship: ship('p3', PieceType.Fighter, PieceLevel.Three) }]
+        ])
+
+        expect(attackableTargets(board, at(0, 0), 'p1')).toEqual([])
+    })
+
+    it('counts an escort through a gate pair, but an attack only from beside the piece', () => {
+        const gate = (id: string): Piece => ({
+            id,
+            playerId: 'p2',
+            type: PieceType.Gate,
+            pairId: 'p2-gates'
+        })
+        const guarded = boardOf([
+            [at(0, 0), { ship: ship('p1', PieceType.Fighter, PieceLevel.Two) }],
+            [at(1, 0), { ship: ship('p2', PieceType.Probe) }],
+            [at(2, 0), { ship: gate('near') }],
+            [at(10, 0), { ship: gate('far') }],
+            [at(11, 0), { ship: ship('p2', PieceType.Fighter, PieceLevel.Two) }],
+            // Beside the far gate, so beside the probe for an escort, but not for a shot.
+            [at(10, 1), { ship: ship('p1', PieceType.Fighter, PieceLevel.Three) }]
+        ])
+        expect(escortPower(guarded, at(1, 0))).toBe(2)
+        expect(attackingPower(guarded, at(1, 0), 'p1')).toBe(2)
+        expect(attackableTargets(guarded, at(0, 0), 'p1')).toEqual([])
+
+        guarded.hexes[hexKey(at(11, 0))].piece = undefined
+        expect(attackableTargets(guarded, at(0, 0), 'p1')).toEqual([at(1, 0)])
     })
 
     it('leaves a lone fighter exposed - nothing escorts itself', () => {
@@ -258,14 +410,22 @@ describe('a fighter arriving', () => {
         expect(attackableTargets(board, at(0, 0), 'p1')).toEqual([at(1, 0)])
     })
 
-    it('makes a pair of fighters untouchable, but only in the middle of a line', () => {
-        // Two fighters side by side escort each other, so neither can be shot. This is the
-        // rule's sharpest consequence: a line of fighters can only be broken at its ends, and
-        // here there are no ends free of an escort at all.
+    it('holds a pair of fighters against an equal, and yields the near one to a stronger', () => {
+        const pairFacing = (level: PieceLevel) =>
+            boardOf([
+                [at(0, 0), { ship: ship('p1', PieceType.Fighter, level) }],
+                [at(1, 0), { ship: ship('p2', PieceType.Fighter, PieceLevel.Two) }],
+                [at(2, 0), { ship: ship('p2', PieceType.Fighter, PieceLevel.Two) }]
+            ])
+
+        expect(attackableTargets(pairFacing(PieceLevel.Two), at(0, 0), 'p1')).toEqual([])
+        expect(attackableTargets(pairFacing(PieceLevel.Three), at(0, 0), 'p1')).toEqual([at(1, 0)])
+    })
+
+    it('cannot touch a carrier below level 3, recoil or not', () => {
         const board = boardOf([
-            [at(0, 0), { ship: ship('p1', PieceType.Fighter, PieceLevel.Three) }],
-            [at(1, 0), { ship: ship('p2', PieceType.Fighter, PieceLevel.Two) }],
-            [at(2, 0), { ship: ship('p2', PieceType.Fighter, PieceLevel.Two) }]
+            [at(0, 0), { ship: ship('p1', PieceType.Fighter, PieceLevel.Two) }],
+            [at(1, 0), { ship: ship('p2', PieceType.Carrier) }]
         ])
 
         expect(attackableTargets(board, at(0, 0), 'p1')).toEqual([])

@@ -17,6 +17,7 @@ import { type EarendelGameConfig, ElevatedChoice, elevatedChoiceFor } from '../d
 import { refreshStanding } from './standing.js'
 import { returnToBag } from '../model/bags.js'
 import { salvageClaimant } from './specials.js'
+import type { ShotResult } from './attack.js'
 
 // One of each color's pair, as the game options say or as the setup draw decides.
 export function selectElevatedCards(
@@ -112,6 +113,22 @@ export function fireElevatedCard(
 export type Salvaged = { piece: Piece; playerId: string; reclaimed?: boolean }
 
 const BAG_TYPES: PieceType[] = [PieceType.Probe, PieceType.Fighter, PieceType.Station]
+
+// A fighter lost to its own recoil was destroyed by the fighter it fired on, so that fighter's
+// owner is the destroyer when drones are equally near (rules.md, Fighters destroy).
+export function salvageLostToRecoil(
+    state: HydratedEarendelGameState,
+    shot: ShotResult,
+    shooterCoords: AxialCoordinates
+): Salvaged[] {
+    const recoil = shot.recoil
+    if (!recoil || recoil.levelAfter !== undefined) return []
+    return salvageDestroyed(
+        state,
+        [{ piece: recoil.piece, at: shooterCoords }],
+        shot.target.playerId
+    )
+}
 
 // Where a destroyed probe or fighter goes: a salvage drone in reach takes it into its owner's bag
 // (rules.md, Granted pieces); otherwise it is out of the game.
