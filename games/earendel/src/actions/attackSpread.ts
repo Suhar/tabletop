@@ -23,7 +23,7 @@ import {
     standingChanges,
     StandingChangeMetadata
 } from '../util/standingChanges.js'
-import { salvageDestroyed } from '../util/elevated.js'
+import { salvageDestroyed, salvageLostToRecoil } from '../util/elevated.js'
 
 export type AttackSpreadMetadata = Type.Static<typeof AttackSpreadMetadata>
 export const AttackSpreadMetadata = Type.Object({
@@ -100,7 +100,7 @@ export class HydratedAttackSpread
         // destroyed by recoil fires no further (rules.md, Escort and Full Torpedo Spread).
         const hits: NonNullable<AttackSpreadMetadata['hits']> = []
         const destroyedAt: { piece: Piece; at: AxialCoordinates }[] = []
-        const lostToRecoil: { piece: Piece; at: AxialCoordinates }[] = []
+        const salvagedFromRecoil: NonNullable<AttackSpreadMetadata['salvaged']> = []
         for (const target of this.targets) {
             const result = resolveShot(state.board, pending.fighterCoords, target)
             if (!result) continue
@@ -110,12 +110,13 @@ export class HydratedAttackSpread
                 ...(result.recoil ? { recoil: result.recoil } : {})
             })
             if (!result.damaged) destroyedAt.push({ piece: result.target, at: target })
-            if (result.recoil && result.recoil.levelAfter === undefined) {
-                lostToRecoil.push({ piece: result.recoil.piece, at: pending.fighterCoords })
-            }
+            salvagedFromRecoil.push(...salvageLostToRecoil(state, result, pending.fighterCoords))
         }
 
-        const salvaged = salvageDestroyed(state, [...destroyedAt, ...lostToRecoil], this.playerId)
+        const salvaged = [
+            ...salvageDestroyed(state, destroyedAt, this.playerId),
+            ...salvagedFromRecoil
+        ]
         const bounty = payBounty(
             state,
             this.playerId,

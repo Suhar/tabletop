@@ -23,7 +23,7 @@ import {
     standingChanges,
     StandingChangeMetadata
 } from '../util/standingChanges.js'
-import { salvageDestroyed } from '../util/elevated.js'
+import { salvageDestroyed, salvageLostToRecoil } from '../util/elevated.js'
 
 export type AttackPieceMetadata = Type.Static<typeof AttackPieceMetadata>
 export const AttackPieceMetadata = Type.Object({
@@ -109,17 +109,17 @@ export class HydratedAttackPiece
         const result = resolveShot(state.board, pending.fighterCoords, this.coords, railgun)
         assertExists(result, 'Validated targets hold a piece')
 
-        const salvaged = salvageDestroyed(
-            state,
-            [
-                ...(result.damaged ? [] : [{ piece: result.target, at: this.coords }]),
-                ...(result.spent ? [{ piece: result.spent, at: pending.fighterCoords }] : []),
-                ...(result.recoil && result.recoil.levelAfter === undefined
-                    ? [{ piece: result.recoil.piece, at: pending.fighterCoords }]
-                    : [])
-            ],
-            this.playerId
-        )
+        const salvaged = [
+            ...salvageDestroyed(
+                state,
+                [
+                    ...(result.damaged ? [] : [{ piece: result.target, at: this.coords }]),
+                    ...(result.spent ? [{ piece: result.spent, at: pending.fighterCoords }] : [])
+                ],
+                this.playerId
+            ),
+            ...salvageLostToRecoil(state, result, pending.fighterCoords)
+        ]
         const bounty = payBounty(state, this.playerId, result.damaged ? [] : [result.target])
         refreshStanding(state)
 

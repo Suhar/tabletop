@@ -22,15 +22,15 @@ export const PLANETS_PER_TILE = 1
 // One planet of each of the five colors per player (rules.md, Setup).
 export const TILES_PER_PLAYER = 5
 
-// Beside those, tiles of open space alone: room to maneuver that no planet anchors
-// (rules.md, Setup).
-export const BLANK_TILES_PER_PLAYER = 1
+// Beside those, one tile of open space alone, whatever the player count: room to maneuver that
+// no planet anchors (rules.md, Setup).
+export const BLANK_TILES = 1
 
 export const PLAYTEST_TILES_PER_PLAYER = 7
 
 export type BoardSetupOptions = {
     tilesPerPlayer?: number
-    blankTilesPerPlayer?: number
+    blankTiles?: number
     planetsPerTile?: number
 }
 
@@ -155,17 +155,16 @@ export function buildStartingBoard(
         TILE_HEX_OFFSETS.length
     )
 
-    const blankTilesPerPlayer = options.blankTilesPerPlayer ?? BLANK_TILES_PER_PLAYER
+    const blankTiles = options.blankTiles ?? BLANK_TILES
 
-    const tiles = startingTilePlacements(
-        playerCount * (tilesPerPlayer + blankTilesPerPlayer),
-        prng
-    ).map((placement) => tileFootprint(placement.origin, placement.rotation))
+    const tiles = startingTilePlacements(playerCount * tilesPerPlayer + blankTiles, prng).map(
+        (placement) => tileFootprint(placement.origin, placement.rotation)
+    )
 
     // Which tiles are blank is settled at random, wherever on the map they fell.
     const order = tiles.map((_unused, tile) => tile)
     shuffle(order, prng.random)
-    const blank = new Set(order.slice(0, playerCount * blankTilesPerPlayer))
+    const blank = new Set(order.slice(0, blankTiles))
 
     const colors = balancedColors((tiles.length - blank.size) * planetsPerTile, prng)
     const planets: SeededPlanet[] = tiles.flatMap((footprint, tile) => {
