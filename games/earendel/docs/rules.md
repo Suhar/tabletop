@@ -119,8 +119,8 @@ it scores nothing in a complex, is not linked by girders, and placing it scores 
 
 ## Setup
 
-The board starts as **5 planet tiles and 1 blank tile per player**, so that each of the five
-planet colors is on the board **once per player**, the blank tiles falling at
+The board starts as **5 planet tiles per player and 1 blank tile in all**, so that each of the
+five planet colors is on the board **once per player**, the blank tile falling at
 random among the rest, grown outward from a single tile: each further tile
 is laid, at any rotation, where it touches the board most and strays least from its middle,
 with a little chance mixed in, so the map is one compact, irregular cluster with no enclosed
@@ -693,7 +693,12 @@ whatever that piece's level. Firing on a fighter of its own level or below is fr
 - The recoil is paid whenever the target is a fighter of a higher level than the shooter,
   judged as the shot is fired. Both fighters lose a level.
 - A **level 1** fighter that fires on a stronger one is **destroyed** by the recoil, after its
-  hit lands. It can only come to fire through Updated Logistics or a Tactical Feint.
+  hit lands. Fighters are never drawn at level 1, so one only comes to fire by being woken with
+  Updated Logistics or by arriving again: a Tactical Shift, a Tactical Feint, a Warp Drive, a
+  Dimensional Rift or a Trade Route Wormhole.
+- A fighter lost to recoil counts as destroyed by **the owner of the fighter it fired on**.
+  That decides which Salvage Drone claims it when drones are equally near. No bounty is paid
+  for it.
 - The escort is judged at the shooter's level **before** the recoil.
 - A **Railgun** shot never recoils.
 
@@ -963,8 +968,9 @@ hand another player a free arrival.
 Two consequences worth stating, because both are deliberate:
 
 - **A feint reaches an escorted ship.** The escort rule protects against _attacks_, and a swap is
-  not an attack. So this is the answer to a cluster that cannot be shot into — and note that
-  displacing the escorting fighter can open its neighbors up to the shot that follows.
+  not an attack. So this is one answer to a cluster whose escort you cannot outweigh — and note
+  that displacing an escorting fighter weakens the escort of its neighbors for the shot that
+  follows.
 - **A feint ignores a station blockade.** A hex closed to your probes is closed to _placing_ one
   there; a swap is not a placement, and every swap target hex is occupied anyway, so the blockade
   check never had a hex to apply to. Worth revisiting if blockades turn out to matter more than

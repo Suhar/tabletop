@@ -4,7 +4,13 @@ import { ActionType } from '../definition/actions.js'
 import { MachineState } from '../definition/states.js'
 import { type EarendelBoard, HexKind, hexKey, PlanetColor } from '../model/board.js'
 import { type Piece, PieceLevel, PieceType, powerOf } from '../model/pieces.js'
-import { attackableTargets, resolveShot, shotRecoilsAt } from '../util/attack.js'
+import {
+    attackableTargets,
+    attackingPower,
+    escortPower,
+    resolveShot,
+    shotRecoilsAt
+} from '../util/attack.js'
 import { PieceSource, PlacePiece } from '../actions/placePiece.js'
 import { DrawPieces } from '../actions/drawPieces.js'
 import { AttackPiece } from '../actions/attackPiece.js'
@@ -369,6 +375,30 @@ describe('a fighter arriving', () => {
         ])
 
         expect(attackableTargets(board, at(0, 0), 'p1')).toEqual([])
+    })
+
+    it('counts an escort through a gate pair, but an attack only from beside the piece', () => {
+        const gate = (id: string): Piece => ({
+            id,
+            playerId: 'p2',
+            type: PieceType.Gate,
+            pairId: 'p2-gates'
+        })
+        const guarded = boardOf([
+            [at(0, 0), { ship: ship('p1', PieceType.Fighter, PieceLevel.Two) }],
+            [at(1, 0), { ship: ship('p2', PieceType.Probe) }],
+            [at(2, 0), { ship: gate('near') }],
+            [at(10, 0), { ship: gate('far') }],
+            [at(11, 0), { ship: ship('p2', PieceType.Fighter, PieceLevel.Two) }],
+            // Beside the far gate, so beside the probe for an escort, but not for a shot.
+            [at(10, 1), { ship: ship('p1', PieceType.Fighter, PieceLevel.Three) }]
+        ])
+        expect(escortPower(guarded, at(1, 0))).toBe(2)
+        expect(attackingPower(guarded, at(1, 0), 'p1')).toBe(2)
+        expect(attackableTargets(guarded, at(0, 0), 'p1')).toEqual([])
+
+        guarded.hexes[hexKey(at(11, 0))].piece = undefined
+        expect(attackableTargets(guarded, at(0, 0), 'p1')).toEqual([at(1, 0)])
     })
 
     it('leaves a lone fighter exposed - nothing escorts itself', () => {

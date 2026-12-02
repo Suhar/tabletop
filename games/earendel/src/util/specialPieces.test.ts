@@ -321,4 +321,47 @@ describe('Salvage Drone', () => {
         expect(g.state.players.find((p) => p.playerId === mover)!.bag.remaining).toBe(before + 1)
         void rival
     })
+
+    it('gives a fighter lost to recoil to the target’s owner when drones are equally near', () => {
+        const { g, mover, rival } = game(
+            (mover, rival) => [
+                [at(1, 0), { ship: ship(rival, PieceType.Fighter, PieceLevel.Three) }],
+                [at(-2, 0), { ship: ship(mover, PieceType.SalvageDrone) }],
+                [at(0, 2), { ship: ship(rival, PieceType.SalvageDrone) }]
+            ],
+            (playerId) => [
+                ship(playerId, PieceType.Fighter, PieceLevel.Two),
+                ship(playerId, PieceType.Station)
+            ]
+        )
+        g.run(PlacePiece, {
+            type: ActionType.PlacePiece,
+            playerId: mover,
+            coords: at(0, 0),
+            pieceSource: PieceSource.Bag
+        })
+        const shooter = g.state.board.hexes[hexKey(at(0, 0))]
+        shooter.piece = { ...shooter.piece!, level: PieceLevel.One }
+        const bagOf = (playerId: string) =>
+            g.state.players.find((p) => p.playerId === playerId)!.bag.remaining
+        const scoreOf = (playerId: string) =>
+            g.state.players.find((p) => p.playerId === playerId)!.score
+        const before = { mover: bagOf(mover), rival: bagOf(rival) }
+        const scores = { mover: scoreOf(mover), rival: scoreOf(rival) }
+
+        const [shot] = g.run(AttackPiece, {
+            type: ActionType.AttackPiece,
+            playerId: mover,
+            coords: at(1, 0)
+        })
+
+        const metadata = (shot as AttackPiece).metadata
+        expect(g.state.board.hexes[hexKey(at(0, 0))].piece).toBeUndefined()
+        expect(metadata?.salvaged?.map((entry) => entry.playerId)).toEqual([rival])
+        expect(bagOf(rival)).toBe(before.rival + 1)
+        expect(bagOf(mover)).toBe(before.mover)
+        expect(metadata?.bounty).toBeUndefined()
+        expect(scoreOf(mover)).toBe(scores.mover)
+        expect(scoreOf(rival)).toBe(scores.rival)
+    })
 })

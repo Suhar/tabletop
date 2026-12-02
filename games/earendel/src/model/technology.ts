@@ -281,7 +281,8 @@ export const TECHNOLOGY_EFFECT_INFO: Record<
     },
     [TechnologyEffectKind.Railgun]: {
         name: 'Railgun',
-        ability: "A fighter's attack destroys its target outright, whatever its level, and never recoils.",
+        ability:
+            "A fighter's attack destroys its target outright, whatever its level, and never recoils.",
         timing: TechnologyTiming.Cooldown
     },
     [TechnologyEffectKind.FullTorpedoSpread]: {
