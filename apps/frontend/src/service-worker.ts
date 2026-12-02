@@ -137,6 +137,18 @@ async function generateLocalNotification(
                 body: m.push_vote_body({ game: notification.data.game.name }, { locale }),
                 tag: notification.data.game.id
             }
+        } else if (notification.action === UserNotificationAction.UndoVoteDeclined) {
+            title = m.push_undo_vote_declined_title(
+                { player: notification.data.decliner.name },
+                { locale }
+            )
+            options = {
+                body: m.push_undo_vote_declined_body(
+                    { game: notification.data.game.name },
+                    { locale }
+                ),
+                tag: notification.data.game.id
+            }
         } else if (notification.action === UserNotificationAction.TookOverSeat) {
             title = m.push_took_over_seat_title({}, { locale })
             options = {
@@ -157,6 +169,22 @@ async function generateLocalNotification(
                         newHolder: notification.data.newHolder.name,
                         game: notification.data.game.name
                     },
+                    { locale }
+                )
+            }
+        } else if (notification.action === UserNotificationAction.GameStartable) {
+            title = m.push_game_startable_title({}, { locale })
+            options = {
+                body: m.push_game_startable_body(
+                    { joined: notification.data.joined, game: notification.data.game.name },
+                    { locale }
+                )
+            }
+        } else if (notification.action === UserNotificationAction.StartedWithoutYou) {
+            title = m.push_started_without_you_title({}, { locale })
+            options = {
+                body: m.push_started_without_you_body(
+                    { game: notification.data.game.name },
                     { locale }
                 )
             }

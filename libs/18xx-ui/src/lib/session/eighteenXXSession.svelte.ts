@@ -27,6 +27,7 @@ import {
     type PendingPurchaseOffer,
     type Portfolio,
     type TileFace,
+    type Train,
     type TileRotation
 } from '@tabletop/18xx'
 import type { Color, GameAction } from '@tabletop/common'
@@ -50,6 +51,7 @@ import {
 } from '../maps/stationPresentation.js'
 import { createTileDrawing, type TileLayout } from '../tiles/tileDrawing.js'
 import { ownerPortfolio } from '../finance/ownerPortfolio.js'
+import { inDepotOrder } from '../trains/trainOrder.js'
 import {
     draftedCertificates,
     draftedCost,
@@ -67,7 +69,7 @@ import {
     type AwaitedDecisionNames
 } from '../table/awaitedDecision.js'
 import { shouldContinueHistoryStep } from '../table/historyNavigation.js'
-import { operatingRoundInProgress } from '../table/roundHeading.js'
+import { operatingRoundInProgress, operatingSetUnderway } from '../table/roundHeading.js'
 import type { HistoryWording } from '../table/historyDescription.js'
 import { roundIncomeHistory } from '../table/roundIncomeHistory.js'
 import { wealthHistory } from '../table/wealthHistory.js'
@@ -87,6 +89,7 @@ import { BidBoxModule } from './bidBoxModule.svelte.js'
 import { CashCrisisModule } from './cashCrisisModule.svelte.js'
 import { CompanyAuctionModule } from './companyAuctionModule.svelte.js'
 import { CompanyDecisionsModule } from './companyDecisionsModule.svelte.js'
+import { DescendingSaleModule } from './descendingSaleModule.svelte.js'
 import { DiscardModule } from './discardModule.svelte.js'
 import { EarningsModule } from './earningsModule.svelte.js'
 import { LoanModule } from './loanModule.svelte.js'
@@ -113,6 +116,7 @@ import { CompanyCardStarts } from './companyCardStarts.js'
 import { locationMarkerName, type MapRoute } from '../maps/mapDrawing.js'
 import { privateLocationPowers } from './privateLocationPowers.js'
 import { TableNotices } from './tableNotices.svelte.js'
+import type { MarketWaiting } from '../stock/marketTokenLayout.js'
 import type {
     MarketMarker,
     TitlePrivateAction,
@@ -240,7 +244,10 @@ export class EighteenXXSession<
             })
         })
     }
-    readonly marketAnimation = createMarketAnimationSource(this, (state) => state.stockMarket)
+    readonly marketAnimation = createMarketAnimationSource(this, (state) => ({
+        stockMarket: state.stockMarket,
+        waiting: this.presentation.waitingCompanies?.companyIds(state) ?? []
+    }))
     readonly preferences: TitlePreferences<typeof EighteenXXPreferences> = this.createPreferences(
         EighteenXXPreferenceDefinition
     )
@@ -316,11 +323,18 @@ export class EighteenXXSession<
     readonly offers = new OfferAuctionModule(this.moduleSession)
     readonly waterfall = new WaterfallAuctionModule(this.moduleSession)
     readonly selectionAuction = new SelectionAuctionModule(this.moduleSession)
+    /** The opening sale at falling prices, for titles that sell their privates so. */
+    readonly descendingSale = new DescendingSaleModule(this.moduleSession)
     readonly companyAuction = new CompanyAuctionModule(this.moduleSession)
     /** Bids in the boxes of a stock round, for titles with bid boxes. */
     readonly bidBoxes = new BidBoxModule(this.moduleSession)
     get privateAuctionActive(): boolean {
-        return this.offers.active || this.waterfall.active || this.selectionAuction.active
+        return (
+            this.offers.active ||
+            this.waterfall.active ||
+            this.selectionAuction.active ||
+            this.descendingSale.active
+        )
     }
     turnPlayerId(state: State = this.gameState): string | undefined {
         if (state.pendingPar) return state.pendingPar.playerId
@@ -431,14 +445,10 @@ export class EighteenXXSession<
         (companyId) => this.presentation.manualRoutes?.(this.gameState, companyId) ?? false,
         () => this.presentation.drawnRunsEarnMost
     )
-    readonly stock = new StockModule(
-        this.moduleSession,
-        () => {
-            this.companyAuction.clearOpening()
-            this.onStockSelectionCancelled()
-        },
-        () => this.privates.exchangeOffers.length > 0
-    )
+    readonly stock = new StockModule(this.moduleSession, () => {
+        this.companyAuction.clearOpening()
+        this.onStockSelectionCancelled()
+    })
     readonly cardStarts = new CompanyCardStarts(this.stock, this.companyAuction)
     readonly map: MapModule = new MapModule(
         this.moduleSession,
@@ -611,6 +621,7 @@ export class EighteenXXSession<
         return this.displayPreview[key] ?? this.preferences.values[key]
     }
     private readonly shownTokenStyle = $derived(this.shown('tokenStyle'))
+    private readonly shownReservationStyle = $derived(this.shown('reservationStyle'))
     private readonly shownTileStyle = $derived(this.shown('tileStyle'))
     private readonly shownTableStyle = $derived(this.shown('tableStyle'))
     readonly playerTint: number = $derived(this.shown('playerTint'))
@@ -639,6 +650,7 @@ export class EighteenXXSession<
     get display(): EighteenXXDisplayPreferences {
         return {
             tokenStyle: this.shownTokenStyle,
+            reservationStyle: this.shownReservationStyle,
             tileStyle: this.shownTileStyle,
             tileColors: this.shownTileColors(),
             routeColors: this.shownRouteColors(),
@@ -683,6 +695,7 @@ export class EighteenXXSession<
         JSON.stringify(tileDrawingStyle(this.tileAppearance))
     )
     readonly tokenInitials: boolean = $derived(this.shownTokenStyle === 'initials')
+    readonly reservationInitials: boolean = $derived(this.shownReservationStyle === 'initials')
     readonly tablePresentation: TablePresentation = $derived.by(() =>
         tablePresentation(
             this.shownTableStyle,
@@ -767,6 +780,17 @@ export class EighteenXXSession<
     readonly marketMarkers: readonly MarketMarker[] = $derived(
         this.presentation.marketMarkers?.(this.gameState) ?? []
     )
+    /** The companies waiting beside their space, when the title draws them so. */
+    readonly waitingCompanies: MarketWaiting | undefined = $derived.by(() => {
+        const waiting = this.presentation.waitingCompanies
+        return waiting
+            ? {
+                  companyIds: waiting.companyIds(this.gameState),
+                  sides: waiting.sides,
+                  label: waiting.label
+              }
+            : undefined
+    })
     constructor(
         options: SessionOptions<Schema, State>,
         private readonly rules: EighteenXXSessionRules<Schema, State>,
@@ -813,6 +837,7 @@ export class EighteenXXSession<
             this.rules.offerAuctionRules?.lots(state) ??
             this.rules.auctionRules?.lots(state) ??
             this.rules.selectionAuctionRules?.lots(state) ??
+            this.rules.descendingSaleRules?.lots(state) ??
             []
         )
     }
@@ -886,6 +911,9 @@ export class EighteenXXSession<
             },
             money: this.presentation.money
         }
+    }
+    ownedTrains(owner: Owner): Train[] {
+        return inDepotOrder(this.trainDepot, trainsOwnedBy(this.gameState, owner))
     }
     private trainName(state: State, trainId: string) {
         const train = state.trainInventory.trains.find((train) => train.id === trainId)
@@ -969,10 +997,7 @@ export class EighteenXXSession<
         this.gameState.companies
             .map((company) => ({
                 company,
-                trains: trainsOwnedBy(this.gameState, {
-                    kind: 'company',
-                    companyId: company.id
-                })
+                trains: this.ownedTrains({ kind: 'company', companyId: company.id })
             }))
             .filter((entry) => entry.trains.length)
     )
@@ -984,7 +1009,9 @@ export class EighteenXXSession<
     companyShareStatus(companyId: string): CompanyShareStatus | undefined {
         const company = getCompany(this.gameState, companyId)
         if (!company.started || company.closed) return undefined
-        if (!company.floated) return 'unfloated'
+        // A company without a president, as 1848's Bank of England, never floats.
+        if (!company.floated && !this.rules.stockRules.presidentless?.(this.gameState, companyId))
+            return 'unfloated'
         const soldOut =
             companySharePrice(this.stockMarketChart, this.gameState.stockMarket, companyId) !==
                 undefined && this.rules.stockRules.round.soldOut(this.gameState, companyId)
@@ -998,7 +1025,14 @@ export class EighteenXXSession<
         const uncommittedCash =
             (auction && !auction.auction.completed ? auction.availableCash(playerId) : cash) -
             draftedCost(this.#draftedBy(playerId))
-        return uncommittedCash + shareSaleValue(this.gameState, owner, this.rules.stockRules)
+        return (
+            uncommittedCash +
+            shareSaleValue(this.gameState, owner, this.rules.stockRules) +
+            this.titleSaleProceeds(playerId)
+        )
+    }
+    protected titleSaleProceeds(_playerId: string): number {
+        return 0
     }
     /** The companies this viewer has drafted but not yet paid for; a hidden draft's title supplies them. */
     protected get draftedCompanies(): readonly DraftedCompany[] {
@@ -1066,7 +1100,7 @@ export class EighteenXXSession<
         return this.rules.operatingRules
     }
     get operatingSetUnderway(): boolean {
-        return this.gameState.stockRound.completed && !!this.gameState.operatingSet
+        return operatingSetUnderway(this.gameState)
     }
     get operatingOrder(): readonly string[] {
         const state = this.gameState

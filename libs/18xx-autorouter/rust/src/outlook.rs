@@ -1,4 +1,5 @@
-use super::{Connection, Problem, RouteValue, Search, Train};
+use super::{Connection, Problem, RouteValue, Search, Train, fleet};
+use std::rc::Rc;
 
 /// What the rest of a route could still earn a train whatever track it finds: its stops by what
 /// they pay, how much of the train's distance lies between them, and the bonuses in reach. The
@@ -14,11 +15,22 @@ pub(super) struct Outlook {
     // The least distance a route uses from one stop to another.
     reach: Vec<u32>,
     stops: usize,
-    // The least distance any stop that uses some uses.
+    // The least distance any stop that uses some uses, counting the call at a stop the route
+    // has run through, which the distance into it already paid for.
     step: u32,
-    // What a first-stop bonus and an interconnection add at most.
+    // The paying stops a route that has run through calls at for nothing, though reaching them
+    // uses distance: they count without taking a further stop's room.
+    recalled_free: Vec<usize>,
+    // What a first-stop bonus, an interconnection and a stop count bonus for no stops add at most.
     extras: i32,
+    // The train earns a bonus by how many marked stops its route calls at, those it has called at
+    // already among them.
+    counts_stops: bool,
     bonuses: Vec<Bonus>,
+    // The train chooses the stops it calls at: one it has run through may yet pay it.
+    selective: bool,
+    // Some stop pays the treasury when the train calls there.
+    subsidized: bool,
 }
 
 /// A connection bonus: the most it pays, and the stops a route needs one of from each list.
@@ -32,14 +44,20 @@ struct Bonus {
 }
 
 impl Outlook {
-    /// None where the game chooses which stops a train calls at, which a route's stops alone do
-    /// not bound, and for a fleet, whose selection weighs more than each route's revenue.
+    /// None for a fleet whose selection weighs more than each route's own worth, and without a
+    /// fleet policy where a train chooses its calls or is paid subsidies. A train that calls only
+    /// at its ends chooses nothing: a stop it has run through counts among those it may yet call
+    /// at, which only overstates what it may earn.
     pub(super) fn new(
         problem: &Problem,
         connections: &[Connection],
         train: &Train,
     ) -> Option<Self> {
-        if problem.fleet.is_some() || train.calls_selectively() || train.subsidizes() {
+        let bounded = match &problem.fleet {
+            Some(_) => fleet::additive(problem),
+            None => (train.ends_only || !train.calls_selectively()) && !train.subsidizes(),
+        };
+        if !bounded {
             return None;
         }
         let stops = problem.stops.len();
@@ -49,10 +67,12 @@ impl Outlook {
             if train.allowed_stops.get(edge.to) == Some(&false) {
                 continue;
             }
-            let cost = train.visit_costs[edge.to].saturating_add(train.crossing_cost(edge));
+            let crossing = train.crossing_cost(edge);
+            let cost = train.passing_cost(edge.to).saturating_add(crossing);
             let at = edge.from * stops + edge.to;
             reach[at] = reach[at].min(cost);
-            least[edge.to] = least[edge.to].min(cost);
+            least[edge.to] =
+                least[edge.to].min(train.visit_costs[edge.to].saturating_add(crossing));
         }
         for id in 0..stops {
             reach[id * stops + id] = 0;
@@ -71,9 +91,19 @@ impl Outlook {
                 }
             }
         }
+        // Reach counts the distance into a stop on its way to the next as running through it, so
+        // the call at the last one comes on top.
+        for from in 0..stops {
+            for to in (0..stops).filter(|&to| to != from) {
+                let call = train.visit_costs[to] - train.passing_cost(to);
+                reach[from * stops + to] = reach[from * stops + to].saturating_add(call);
+            }
+        }
+        let recall = |id: usize| train.optional(id).then_some(train.visit_costs[id]);
         let step = least
             .iter()
             .copied()
+            .chain((0..stops).filter_map(recall))
             .filter(|&cost| cost > 0 && cost != u32::MAX)
             .min()
             .unwrap_or(1);
@@ -121,13 +151,24 @@ impl Outlook {
         }
         let limited = train.paying_stop_limit.is_some();
         let worth: Vec<i32> = (0..stops)
-            .map(|id| train.revenues[id] + if limited { 0 } else { share[id] })
+            .map(|id| {
+                train.revenues[id]
+                    + train.subsidy(id)
+                    + train.stop_count_share(id)
+                    + if limited { 0 } else { share[id] }
+            })
             .collect();
         let mut paying: Vec<usize> = (0..stops)
             .filter(|&id| worth[id] > 0 && least[id] != u32::MAX)
             .collect();
         paying.sort_by_key(|&id| std::cmp::Reverse(worth[id]));
-        let (costly, free) = paying.into_iter().partition(|&id| least[id] > 0);
+        let (costly, free): (Vec<usize>, Vec<usize>) =
+            paying.into_iter().partition(|&id| least[id] > 0);
+        let recalled_free = costly
+            .iter()
+            .copied()
+            .filter(|&id| recall(id) == Some(0))
+            .collect();
         let interconnection = train
             .interconnections
             .iter()
@@ -135,6 +176,10 @@ impl Outlook {
             .max()
             .unwrap_or(0);
         let first_bonus = train.first_bonus.iter().copied().max().unwrap_or(0);
+        let no_stops_bonus = train
+            .stop_count_bonus
+            .as_ref()
+            .map_or(0, |bonus| bonus.amounts[0]);
         Some(Self {
             costly,
             free,
@@ -150,8 +195,12 @@ impl Outlook {
             reach,
             stops,
             step,
-            extras: interconnection + first_bonus,
+            recalled_free,
+            extras: interconnection + first_bonus + no_stops_bonus,
+            counts_stops: train.stop_count_bonus.is_some(),
             bonuses,
+            selective: train.calls_selectively(),
+            subsidized: train.subsidizes(),
         })
     }
 }
@@ -179,9 +228,13 @@ impl Search<'_> {
     /// further stop is any the train's remaining distance reaches, no more of them than the
     /// distance, the blocked ends and the major stops left allow.
     pub(super) fn continues(&mut self, start: usize, node: usize, value: RouteValue) -> Onward {
-        let Some(outlook) = &self.profile.outlook else {
+        if self.profile.outlook.is_none() {
             return Onward::Unbounded;
-        };
+        }
+        // A listing that keeps every route has none to drop.
+        if self.floor.is_none() && !self.best_only && self.streaming.is_none() {
+            return Onward::Unbounded;
+        }
         // The bound is not worth its sums where it drops few routes: a listing above a low floor
         // keeps most of them, and so does a train whose distance reaches every stop. It is tried
         // at the start of each stretch of the search and left out for the rest of the stretch
@@ -196,6 +249,26 @@ impl Search<'_> {
         if self.expansions % BOUND_STRETCH >= BOUND_TRIAL && self.cuts < few {
             return Onward::Unbounded;
         }
+        // The sums run for every stop of every route walked, so a train that calls at every stop
+        // has them without the looks at the stops it has run through.
+        let profile = Rc::clone(&self.profile);
+        let outlook = profile.outlook.as_ref().expect("checked above");
+        if outlook.selective {
+            self.bounded::<true>(outlook, start, node, value)
+        } else {
+            self.bounded::<false>(outlook, start, node, value)
+        }
+    }
+
+    /// The bound on the routes on from the stop. `SELECTIVE` is whether the train chooses the
+    /// stops it calls at: one it has run through without calling there may then pay it yet.
+    fn bounded<const SELECTIVE: bool>(
+        &mut self,
+        outlook: &Outlook,
+        start: usize,
+        node: usize,
+        value: RouteValue,
+    ) -> Onward {
         let (problem, train) = (self.problem, self.train);
         let remaining = train.distance - value.cost;
         let slots = (remaining / outlook.step) as usize;
@@ -218,6 +291,7 @@ impl Search<'_> {
                 && reach[id] <= remaining
                 && !problem.stops[id].groups.iter().any(|&g| groups[g])
         };
+        let ran_through = |id: usize| SELECTIVE && visited[id] && id != start && train.optional(id);
         // The paying limit chooses among the stops that count, those of the route so far too.
         let limit = train.paying_stop_limit;
         let counted = &mut self.amounts;
@@ -237,7 +311,8 @@ impl Search<'_> {
                 if left == [0; 2] {
                     break;
                 }
-                if !open(id) {
+                let passed = ran_through(id);
+                if !passed && !open(id) || passed && outlook.recalled_free.contains(&id) {
                     continue;
                 }
                 let apart = usize::from(counted.is_some() && train.uncounted(id));
@@ -252,7 +327,7 @@ impl Search<'_> {
                         }
                         majors -= 1;
                     }
-                } else if stop.blocked {
+                } else if stop.blocked && !passed {
                     if ends_left[apart] == 0 {
                         continue;
                     }
@@ -273,15 +348,21 @@ impl Search<'_> {
         if majors_left.is_some() && limit.is_none() {
             further = further.min(best(true, None).0);
         }
-        if majors_left.is_some() || limit.is_some() {
+        if majors_left.is_some() || limit.is_some() || SELECTIVE {
             least = 0;
         }
         let mut ends_left = blocked_ends;
-        for &id in &outlook.free {
-            if !open(id) {
+        let recalled = outlook
+            .recalled_free
+            .iter()
+            .copied()
+            .filter(|&id| ran_through(id));
+        for id in outlook.free.iter().copied().chain(recalled) {
+            let passed = ran_through(id);
+            if !passed && !open(id) {
                 continue;
             }
-            if problem.stops[id].blocked {
+            if problem.stops[id].blocked && !passed {
                 if ends_left == 0 {
                     continue;
                 }
@@ -301,6 +382,7 @@ impl Search<'_> {
             .sum::<i32>();
         let paid = if let Some(limit) = limit {
             let mut uncounted = 0;
+            // Field by field, as `amounts` is borrowed: the stops `walked_stops` would give.
             let route = std::iter::once(start)
                 .chain(self.walking.iter().map(|&id| self.connections[id].to));
             for (index, id) in route.enumerate() {
@@ -317,6 +399,21 @@ impl Search<'_> {
             uncounted + counted.iter().take(limit).sum::<i32>()
         } else {
             value.revenue - value.collected - value.unpaid
+        };
+        let certain_subsidies: i32 = if outlook.subsidized {
+            self.walked_stops(start)
+                .filter(|&id| id == start || !train.optional(id))
+                .map(|id| train.subsidy(id))
+                .sum()
+        } else {
+            0
+        };
+        let counted_stops: i32 = if outlook.counts_stops {
+            self.walked_stops(start)
+                .map(|id| train.stop_count_share(id))
+                .sum()
+        } else {
+            0
         };
         let bonuses: i32 = outlook
             .bonuses
@@ -335,7 +432,14 @@ impl Search<'_> {
                 }
             })
             .sum();
-        let revenue = paid + further + value.collected + self.bonus_left + bonuses + outlook.extras;
+        let revenue = paid
+            + counted_stops
+            + certain_subsidies
+            + further
+            + value.collected
+            + self.bonus_left
+            + bonuses
+            + outlook.extras;
         // Every stop not yet visited, where the longest route earns more.
         let visits = if problem.longest_route_bonus_per_stop == 0 {
             0
@@ -397,8 +501,8 @@ impl Search<'_> {
         }
         let across_link = leaving && edge.last_terminal && edge.departs_terminal;
         if !(edge.to > start || across_link)
-            || !(value.token || next.token)
-            || !next.endpoint
+            || !train.counts_station(&problem.stops, start, edge.to, value.token || next.token)
+            || !train.ends_at(edge.to, next)
             || train.requires_city && !(value.city || next.city)
             || value.places + u32::from(next.city || next.town) < problem.minimum_cities_and_towns
             || train.allowed_stops.get(edge.to) == Some(&false)

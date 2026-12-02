@@ -10,6 +10,7 @@ import type {
 import { moneyFormat, type MoneyFormat } from '../presentation/money.js'
 import { capitalized, lowerFirst } from '../presentation/words.js'
 import { numberedPhaseLabel } from '../phases/phaseChart.js'
+import { combinedMarketMove, marketMoveText } from '../stock/marketMoveText.js'
 import { titleRunNames, type RunNames } from '../routes/routePresentation.js'
 import {
     companyShareCount,
@@ -68,6 +69,10 @@ import {
     isRespondToPurchaseOffer,
     isBuyPrivateTrain,
     isBuyAuctionLot,
+    isBuyLotAtPrice,
+    isLowerLotPrice,
+    isPassDescendingSale,
+    isResolveDescendingSale,
     isPassAuction,
     isResolveAuction,
     isNominateLot,
@@ -116,10 +121,16 @@ export type HistoryDescription = {
     afterActorText?: string
     omitActor?: boolean
     trainDefinitionIds?: string[]
+    /**
+     * The rolling stock each train ran with, by its place in ``trainDefinitionIds``, such as a
+     * Pullman or 1880 Romania's +1 tender.
+     */
+    trainAttachments?: readonly (readonly string[])[]
     beforeText?: string
     ledgerText?: string
     value?: string
     detail?: string
+    cashBeyondValue?: boolean
     /** What the action did where it did several things, a line for each. */
     detailLines?: readonly string[]
     routine?: boolean
@@ -543,9 +554,13 @@ function describeShared(
         }
     if (isRunTrains(action)) {
         assertExists(action.metadata, 'Recorded train run requires its revenue')
+        const trainAttachments = action.metadata.routes.map(
+            (route) => route.attachedDefinitionIds ?? []
+        )
         return {
             text: action.routes.length ? 'Ran' : 'Did not run trains',
             trainDefinitionIds: action.metadata.routes.map((route) => route.definitionId),
+            ...(trainAttachments.some((stock) => stock.length) ? { trainAttachments } : {}),
             value: action.metadata.revenue ? money(action.metadata.revenue) : undefined,
             detail: joinDetails(
                 runBonusesDetail(action.metadata.routes, money, routeBonusName, place),
@@ -596,7 +611,7 @@ function describeShared(
                     ),
                     details.marketMove &&
                     details.marketMove.fromMarketSpaceId !== details.marketMove.toMarketSpaceId
-                        ? `Market ${marketPrice(details.marketMove.fromMarketSpaceId)} → ${marketPrice(details.marketMove.toMarketSpaceId)}`
+                        ? `Market ${marketMoveText(chart, details.marketMove)}`
                         : ''
                 ]
                     .filter(Boolean)
@@ -604,23 +619,42 @@ function describeShared(
             important: true
         }
     }
-    if (isBuyTrain(action) || isBuyPrivateTrain(action))
+    if (isBuyTrain(action) || isBuyPrivateTrain(action)) {
+        const loans = isBuyTrain(action) ? (action.metadata?.loans ?? []) : []
+        const loanMove = combinedMarketMove(
+            loans.flatMap((loan) => (loan.marketMove ? [loan.marketMove] : []))
+        )
+        const borrowing = loans.length
+            ? [
+                  `Borrowed ${counted(loans.length, 'loan')}`,
+                  ...(loanMove ? [`Market ${marketMoveText(chart, loanMove)}`] : [])
+              ]
+            : []
+        // Loans that ended short of the price left the train in the bank.
+        if (isBuyTrain(action) && action.metadata?.unfunded)
+            return {
+                text: loans.length
+                    ? `Borrowed ${counted(loans.length, 'loan')} and could not buy`
+                    : 'Could not borrow for',
+                trainDefinitionIds: [action.definitionId],
+                detail: [...borrowing.slice(1), ...closures].join(' · ') || undefined,
+                important: true
+            }
         return {
             text: `Bought`,
             trainDefinitionIds: [action.definitionId],
             value: money(action.expectedPrice),
-            detail: closures.join(' · ') || undefined,
+            detail: [...borrowing, ...closures].join(' · ') || undefined,
             important: true
         }
+    }
     if (isTakeLoan(action) || isRepayLoan(action)) {
         assertExists(action.metadata, 'Recorded loan requires its payment')
         const move = action.metadata.marketMove
         return {
             text: `${isTakeLoan(action) ? 'Borrowed for' : 'Repaid a loan for'} ${companyName(action.companyId)}`,
             value: money(action.metadata.payment.amount),
-            detail: move
-                ? `Market ${marketPrice(move.fromMarketSpaceId)} → ${marketPrice(move.toMarketSpaceId)}`
-                : undefined
+            detail: move ? `Market ${marketMoveText(chart, move)}` : undefined
         }
     }
     if (isCorporateFinance(action))
@@ -756,7 +790,7 @@ function describeShared(
                     .flatMap((sale) => [
                         ...(sale.fromMarketSpaceId !== sale.toMarketSpaceId
                             ? [
-                                  `${multipleCompanies ? `${companyName(sale.companyId)} market` : 'Market'} ${marketPrice(sale.fromMarketSpaceId)} → ${marketPrice(sale.toMarketSpaceId)}`
+                                  `${multipleCompanies ? `${companyName(sale.companyId)} market` : 'Market'} ${marketMoveText(chart, { ...sale, steps: sale.marketSteps })}`
                               ]
                             : []),
                         ...(sale.presidency ? [presidency(sale.presidency)] : [])
@@ -891,6 +925,33 @@ function describeShared(
             value: money(action.expectedPrice),
             important: true
         }
+    if (isBuyLotAtPrice(action)) {
+        assertExists(action.metadata, 'A recorded purchase has its award')
+        return {
+            text: `Bought ${lotName(action.lotId)}${awardExtras(action.metadata.award)}`,
+            value: money(action.metadata.award.price),
+            important: true
+        }
+    }
+    if (isLowerLotPrice(action)) {
+        assertExists(action.metadata, 'A recorded price cut has its prices')
+        return {
+            text: `Lowered ${lotName(action.lotId)} to ${money(action.metadata.to)}`,
+            detail: `From ${money(action.metadata.from)}`
+        }
+    }
+    if (isPassDescendingSale(action)) return { text: 'Passed' }
+    if (isResolveDescendingSale(action)) {
+        assertExists(action.metadata, 'A recorded sale resolution has its outcome')
+        const { resolution } = action.metadata
+        return resolution.kind === 'income'
+            ? {
+                  ...privateIncome(resolution.payments),
+                  text: 'Everyone passed: the sold privates paid their income',
+                  important: true
+              }
+            : { text: 'Every private sold', important: true }
+    }
     if (isPassAuction(action)) return { text: 'Passed' }
     if (isResolveAuction(action)) {
         if (!action.metadata) return { text: 'Auction resolved', routine: true }
@@ -935,6 +996,12 @@ function describeShared(
     if (isResolveSelectionAuction(action)) {
         assertExists(action.metadata, 'Recorded selection auction resolution requires its outcome')
         const { resolution } = action.metadata
+        if (resolution.kind === 'award' && resolution.drawn)
+            return {
+                text: 'Every player passed',
+                detail: `${playerName(resolution.award.playerId)}, drawn at random, received ${lotName(resolution.award.lotId)} free`,
+                important: true
+            }
         if (resolution.kind === 'award')
             return {
                 text: 'Auction awarded',
@@ -1046,8 +1113,7 @@ function describeShared(
                 : 'Share prices adjusted',
             detail: moves
                 .map(
-                    (move) =>
-                        `${companyName(move.companyId)} market ${marketPrice(move.fromMarketSpaceId)} → ${marketPrice(move.toMarketSpaceId)}`
+                    (move) => `${companyName(move.companyId)} market ${marketMoveText(chart, move)}`
                 )
                 .join(' · '),
             routine: !moves.length,
@@ -1093,6 +1159,19 @@ function describeShared(
             }
         const purchaseAsset = offer.asset
         const trainDefinitionId = action.metadata.trainDefinitionId
+        const effects = action.metadata.effects
+        const assetCash = effects?.assets?.payment
+        const cashBeyondPrice = [
+            ...(assetCash
+                ? [`Took ${money(assetCash.amount)} from ${nameOf(assetCash.from)}’s treasury`]
+                : []),
+            ...(effects?.charges ?? []).map(
+                (charge) => `Paid ${money(charge.amount)} to ${nameOf(charge.to)}`
+            )
+        ]
+        const cashBeyondValue = cashBeyondPrice.length ? { cashBeyondValue: true } : {}
+        const purchaseDetail = (...after: string[]) =>
+            [`From ${nameOf(offer.seller)}`, ...cashBeyondPrice, ...after].join(' · ')
         if (purchaseAsset.kind === 'train' && accepted) {
             assertExists(trainDefinitionId, 'Recorded train purchase names its train')
             return {
@@ -1100,7 +1179,8 @@ function describeShared(
                 trainDefinitionIds: [trainDefinitionId],
                 omitActor: true,
                 value: money(offer.price),
-                detail: [`From ${nameOf(offer.seller)}`, ...closures].join(' · '),
+                detail: purchaseDetail(...closures),
+                ...cashBeyondValue,
                 important: true
             }
         }
@@ -1119,7 +1199,8 @@ function describeShared(
                 : `Offered to buy ${asset} for ${money(offer.price)}`,
             omitActor: accepted,
             value: accepted ? money(offer.price) : undefined,
-            detail: `From ${offer.seller.kind === 'bank' ? 'Bank' : nameOf(offer.seller)}`,
+            detail: purchaseDetail(),
+            ...cashBeyondValue,
             important: accepted
         }
     }

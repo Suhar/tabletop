@@ -1,6 +1,6 @@
 import type { CorporateFinanceTerms } from './corporateFinanceModule.svelte.js'
 import type { OperatingStepStatuses } from '../table/operatingStepStatuses.js'
-import type { MarketCellDimensions } from '../stock/marketTokenLayout.js'
+import type { MarketCellDimensions, MarketWaiting } from '../stock/marketTokenLayout.js'
 import type {
     EighteenXXState,
     RailwayMap,
@@ -218,6 +218,7 @@ export type TitleOperatingStep<State extends GameState = EighteenXXState> = {
 
 /** How a drawn run is held to the best routes found. */
 export type DrawnRunStandard = 'always' | 'unless-subsidy-rises'
+export type SubsidyLevelsPresentation = { heading: string; count(subsidy: number): number }
 
 export type TitlePresentation<State extends GameState = EighteenXXState> = {
     money: MoneyFormat
@@ -284,9 +285,20 @@ export type TitlePresentation<State extends GameState = EighteenXXState> = {
         /** Where a company's debt its president cannot raise fails it, rather than a train. */
         debtExplanation?: string
         choices: Readonly<Record<string, { label: string; description: string }>>
+        /**
+         * What ends the crisis once no sale pays the debt and the title offers no choice, as
+         * 1848's director borrowing the rest of the compensation from the bank.
+         */
+        settlement?: { label: string; description: string }
     }
     openingRound?: Pick<TitleRound<State>, 'name' | 'abbreviation' | 'inProgress'>
     titleRounds?: readonly TitleRound<State>[]
+    /**
+     * A private whose owner acts outside any company's turn, as 1846's Steamboat Company assigned
+     * before the first company operates: the one the game waits on, or, with a history step's
+     * action, the one that action used. The turn header names it in place of the next company.
+     */
+    turnPrivateId?(state: State, viewedAction?: GameAction): string | undefined
     /** Facts of the title's own for the game information, such as money left to subsidise. */
     gameFacts?(state: State): readonly TitleFact[]
     /** A rule in force announced under the game information, such as 1880's communism. */
@@ -388,6 +400,12 @@ export type TitlePresentation<State extends GameState = EighteenXXState> = {
      * higher subsidy than the best found, as a run reduced for mail income does.
      */
     drawnRunsEarnMost?: DrawnRunStandard
+    /**
+     * Offers a director who may draw routes the run's subsidy levels, as 1860's halts: the run
+     * earning most revenue and each earning most revenue with more subsidy than the last.
+     * `heading` names what earns the subsidy, and `count` how many of those a subsidy pays for.
+     */
+    subsidyLevels?: SubsidyLevelsPresentation
     /** Where a title's own actions place on the map, beyond the family's tile lays and stations. */
     historyMapPlacement?(action: GameAction): HistoryMapPlacement | undefined
     marketCell?: MarketCellDimensions
@@ -395,6 +413,13 @@ export type TitlePresentation<State extends GameState = EighteenXXState> = {
     marketWraps?: readonly number[]
     /** Markers of the title's own on the stock market, beside the companies' tokens. */
     marketMarkers?(state: State): readonly MarketMarker[]
+    /**
+     * Companies drawn in a row beside their space, on the market's nearer side, rather than on
+     * it: such as 1860's started companies, whose price token enters the market as they float.
+     */
+    waitingCompanies?: Omit<MarketWaiting, 'companyIds'> & {
+        companyIds(state: State): readonly string[]
+    }
     marketZones?: readonly MarketZone[]
     marketLedge?: MarketLedge
     /** Leaves the zones and ledge out of a legend below the market; each space's tooltip still names its zone. */

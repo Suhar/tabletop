@@ -11,7 +11,6 @@
         isStartOperatingRound,
         isSellFundingShares,
         sameOwner,
-        isDistributeEarnings,
         isFloatCompany,
         isAdvancePhase,
         isExportTrains
@@ -25,7 +24,7 @@
     import type { HistoryCash } from './historyCash.js'
     import type { HistoryOperatingOrder } from './historyOperatingOrder.js'
     import type { HistoryBankBreak } from './historyStates.js'
-    import { pricedValue } from './lastAction.js'
+    import { ledgerValue } from './lastAction.js'
     import TrainBadgeList from '../trains/TrainBadgeList.svelte'
     import { historyPhaseChange, type PhaseChangePalette } from './historyPhaseChange.js'
     import CompanyToken from '../tokens/CompanyToken.svelte'
@@ -130,11 +129,7 @@
                 order: orderChanges.get(action.id),
                 delta,
                 ledgerValue:
-                    startingCash !== undefined &&
-                    description.value &&
-                    (!delta || isDistributeEarnings(action))
-                        ? pricedValue(action, description)
-                        : undefined
+                    startingCash !== undefined ? ledgerValue(action, description, delta) : undefined
             }
         })
     )
@@ -211,6 +206,7 @@
                                     class="run-trains"
                                     ><TrainBadgeList
                                         definitionIds={row.trainDefinitionIds}
+                                        attachments={row.trainAttachments}
                                         name={trainName}
                                         colors={trainColors}
                                     /></span
@@ -312,6 +308,7 @@
                                     class="run-trains"
                                     ><TrainBadgeList
                                         definitionIds={row.trainDefinitionIds}
+                                        attachments={row.trainAttachments}
                                         name={trainName}
                                         colors={trainColors}
                                     /></span

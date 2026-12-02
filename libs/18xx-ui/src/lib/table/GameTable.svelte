@@ -139,7 +139,8 @@
         historySetup,
         privateOperationDescription,
         createRouteWorker,
-        boardPanel
+        boardPanel,
+        playerCardsExtra
     }: {
         session: EighteenXXSessionView
         additionalStockActions?: readonly StockMenuOption[]
@@ -160,6 +161,8 @@
         createRouteWorker: () => QueuedRouteWorker
         /** The title's own panel on the board, given a way to reveal a hex on the map. */
         boardPanel?: { label: string; content: Snippet<[(locationId: string) => void]> }
+        /** A title's card after the players', for a player its rules run, as 1880 Romania's Amira. */
+        playerCardsExtra?: Snippet
     } = $props()
     const money = $derived(session.presentation.money)
     const terms = $derived(session.terms)
@@ -263,6 +266,11 @@
     function showMap() {
         mapBroughtForward = true
         if (!boardWrapper?.isVisible()) selectedView = 'Map'
+        // Selecting the Map tab draws its view only once the update lands.
+        void tick().then(() => {
+            if (mapOffScreenInEndPane())
+                endPane?.scrollIntoView({ inline: 'end', block: 'nearest' })
+        })
     }
     let mapFocus = $derived.by((): MapFocus | undefined => {
         session.gameState
@@ -398,7 +406,11 @@
     let orderFirstVisible = $state(-1)
     let orderLastVisible = $state(-1)
     const orderWindowShown = $derived(orderChipsShown && orderOverflowing)
-    const boardAreas = $derived(session.mapView.boardAreas)
+    const boardVariantId = $derived(session.gameState.tileInventory.variantId)
+    const boardAreas = $derived(
+        (boardVariantId ? session.mapView.variantBoardAreas?.[boardVariantId] : undefined) ??
+            session.mapView.boardAreas
+    )
     const bankCash = $derived.by(() => {
         const cash = cashOwnedBy(session.gameState, { kind: 'bank' })
         assertExists(cash, 'The board shows the bank, which requires a cash account')
@@ -843,7 +855,8 @@
         if (!reopening) return
         session.cardStarts.open(companyId)
         cardStartOpenings += 1
-        const boardInView = mapViewers().some(({ wrapper }) => wrapper.isVisible())
+        const boardInView =
+            mapViewers().some(({ wrapper }) => wrapper.isVisible()) && !mapOffScreenInEndPane()
         cardStartOpening =
             session.cardStarts.awaitingHome && !boardInView
                 ? { number: cardStartOpenings, companyId, place: 'action-area' }
@@ -883,6 +896,34 @@
     let sidebarPane: HTMLDivElement | undefined = $state()
     let sidebarDeleted = $state(false)
     const tabbedSidebarShown = $derived(!paneLayout.current && !sidebarDeleted)
+    let endPane: HTMLDivElement | undefined = $state()
+
+    // iOS gives a whole swipe to one scroller. A tab view that can scroll would take the swipe while
+    // its bottom is still below the screen, so on a phone the views hold still until the stacked
+    // body has scrolled to its end.
+    let stackedBodyShortOfEnd = $state(false)
+    function watchStackedBodyEnd(body: HTMLDivElement) {
+        const update = () => {
+            stackedBodyShortOfEnd = body.scrollHeight - body.clientHeight - body.scrollTop > 1
+        }
+        const resizes = new ResizeObserver(update)
+        resizes.observe(body)
+        for (const child of body.children) resizes.observe(child)
+        body.addEventListener('scroll', update, { passive: true })
+        update()
+        return () => {
+            resizes.disconnect()
+            body.removeEventListener('scroll', update)
+        }
+    }
+    let endPaneShown = $state(false)
+    const tabbedEndShown = $derived(phoneLayout.current && endPaneShown)
+    let mapView: HTMLDivElement | undefined = $state()
+    function mapOffScreenInEndPane() {
+        if (!endPane || !mapView || !endPane.contains(mapView)) return false
+        const rect = endPane.getBoundingClientRect()
+        return Math.round(rect.left) < 0 || Math.round(rect.right) > window.innerWidth
+    }
     let chatShown = $state(false)
     function trackChatShown(active: boolean) {
         chatShown = active
@@ -985,7 +1026,7 @@
             ? undefined
             : (companyId) => (shownCompanyCardId = companyId)}
         portfolioCompanyIds={holders?.portfolioCompanyIds ?? portfolioCompanyIds}
-    />{/snippet}
+    />{#if playerCardsExtra && !holders?.playerIds}{@render playerCardsExtra()}{/if}{/snippet}
 
 {#snippet companyCard(
     company: Company,
@@ -1043,7 +1084,9 @@
         artwork={boardArtwork}
         tokens={session.map.displayedTokens}
         stationAppearances={session.mapView.stations}
-        reservations={[...session.map.displayedReservations, ...powerReservations]}
+        reservations={session.map.displayedReservations}
+        placementPreviews={powerReservations}
+        reservationInitials={session.reservationInitials}
         routes={mapRoutes}
         selection={session.isViewingHistory
             ? historyMapSettled
@@ -1111,7 +1154,10 @@
                           session.stockMarketChart,
                           session.presentation.marketCell,
                           session.presentation.marketZones,
-                          { wraps: session.presentation.marketWraps }
+                          {
+                              wraps: session.presentation.marketWraps,
+                              waitingSides: session.presentation.waitingCompanies?.sides
+                          }
                       )
                   )
                 : undefined}
@@ -1127,6 +1173,7 @@
                     zones={session.presentation.marketZones}
                     ledge={session.presentation.marketLedge}
                     markers={session.marketMarkers}
+                    waiting={session.waitingCompanies}
                 />
                 {#if session.loans.rateTable}<LoanRateTable view={session.loans.rateTable} />{/if}
                 {#if boardInformation && corner}<div
@@ -1300,6 +1347,8 @@
                 ? 0
                 : 8}
             showSidebar={tabbedSidebarShown}
+            showEndSidebar={tabbedEndShown}
+            phoneColumns={{ sidePeekVw: 5, paged: true, sideWidth: '90dvw' }}
         >
             {#snippet mobileControlsContent()}
                 {@render historyControls()}
@@ -1307,6 +1356,9 @@
             {#snippet sideContent()}
                 <div class="max-sm:hidden">{@render historyControls()}</div>
                 <div class="sidebar-pane" bind:this={sidebarPane}></div>
+            {/snippet}
+            {#snippet endContent()}
+                <div class="sidebar-pane" bind:this={endPane}></div>
             {/snippet}
             {#snippet gameContent()}
                 <div
@@ -1529,6 +1581,7 @@
                     {:else if id === 'Actions'}<div class="workspace-view actions-area">
                             {@render actionContent()}
                         </div>{:else if id === 'Map'}<div
+                            bind:this={mapView}
                             class="workspace-view map-area"
                             class:board-area={boardMode}
                         >
@@ -1642,6 +1695,7 @@
                                             zones={session.presentation.marketZones}
                                             ledge={session.presentation.marketLedge}
                                             markers={session.marketMarkers}
+                                            waiting={session.waitingCompanies}
                                         />
                                         {#if session.loans.rateTable}<LoanRateTable
                                                 view={session.loans.rateTable}
@@ -1732,9 +1786,13 @@
                         />
                     </div>
                 {:else}
-                    <div class="stacked-body">
+                    <div class="stacked-body" {@attach watchStackedBodyEnd}>
                         <div class="original-actions">{@render actionContent()}</div>
-                        <div class="stacked-workspace" {@attach preferFirstTabbedView}>
+                        <div
+                            class="stacked-workspace"
+                            class:views-held={phoneLayout.current && stackedBodyShortOfEnd}
+                            {@attach preferFirstTabbedView}
+                        >
                             <TabWorkspace
                                 tabs={tabbedLayout.tabs}
                                 fixedPane={{
@@ -1744,6 +1802,14 @@
                                     deletable: true
                                 }}
                                 bind:fixedPaneDeleted={sidebarDeleted}
+                                endPane={{
+                                    target: endPane,
+                                    tabs: tabbedLayout.endAccepts,
+                                    label: 'Right',
+                                    deletable: true
+                                }}
+                                bind:endPaneShown
+                                foldEndPane={!phoneLayout.current}
                                 initialLayout={tabbedLayout.initial}
                                 tabTitle={sidebarTabIcon}
                                 savedLayout={session.preferences.values.tabbedLayout}
@@ -1803,6 +1869,7 @@
                 {money}
                 artwork={boardArtwork}
                 preview={session.historicalMap}
+                reservationInitials={session.reservationInitials}
                 revenueStageColors={session.mapView.revenueStageColors}
                 appearance={tileAppearance}
                 tileGroups={session.mapView.tileGroups}
@@ -1850,7 +1917,7 @@
         display: flex;
         flex-direction: column;
         flex: 1;
-        min-height: 50dvh;
+        min-height: 60dvh;
     }
     .game-heading {
         flex: none;
@@ -1911,6 +1978,10 @@
         min-height: 0;
         min-width: 0;
         overflow: auto;
+    }
+    /* Until the stacked body has scrolled the whole pane into view, swipes on a view scroll the body. */
+    .stacked-workspace.views-held .workspace-view {
+        overflow-y: hidden;
     }
     /* iOS Safari rubber-bands an overflow: auto box sideways even when nothing overflows. */
     .self-scrolling {

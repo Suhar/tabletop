@@ -142,6 +142,14 @@ discarded immediately by streaming.
   TypeScript checks exact revenue and subsidy against family settlement.
 - N+s trains (`extraTowns`): at most N+s stops, of which at most N are not towns.
   Only revenue-center trains may carry extra towns.
+- Trains that stop only at some stops (`RouteRules.stopsAt`, 1822's E trains): the stops they
+  pass cost and pay nothing.
+- Route ends by train: where a route may end is the stop's rules (`RouteRules.endsRoutes`
+  without a train, halts, a fleet's end kinds) and the train's own (`endsRoutes` with the train,
+  and only where it stops), so trains that end in different places share one search.
+- Trains that call only at their route's ends (`distance.endsOnly`, 1848's 2E): every stop
+  between is passed at no cost and pays nothing, and the company's station and any required
+  stop must be among the ends. They are routed with the company's other trains.
 - Revenue policies chosen from the state and operating company, and connection
   bonuses whose destination pays only at a route's first or last stop
   (`destinationAtEnd`).
@@ -160,9 +168,7 @@ discarded immediately by streaming.
     - station-run trains (`distance.stationRun`, 1822's L trains): their few runs from the
       company's stations, one of them at a station on no track, are listed and the other trains
       routed beside each choice that could still beat the best found;
-    - trains that share track (`sharesTrack`) are routed alone, and a train that stops only at some
-      stops (`RouteRules.stopsAt`, 1822's E trains) must be one of them: the stops it passes cost and
-      pay nothing and it may end only where it stops;
+    - trains that share track (`sharesTrack`, 1822's E trains) are routed alone;
     - attached rolling stock (`attachment`, 1822's Pullman): each distinct attachment is tried;
     - a bonus one route of a run earns (`oncePerRun`): every train is first routed with it, and if
       more than one route earns it each train in turn is routed as its only earner.
@@ -189,10 +195,42 @@ rules need explicit encoding support before another title can use this solver.
 Fleet policies are optional family data, not settlement callbacks. The native
 fleet selector grows connected partial fleets, uses matching for paid stops and
 branch-and-bound coverage/chain bounds, and permits idle trains. It optimizes
-revenue plus treasury subsidy and reports both separately. Fleet policies cannot
+revenue plus treasury subsidy and reports both separately; of fleets earning the
+same in all, it keeps the one paying more revenue, counting each pound of subsidy
+a little below a pound of revenue, unless the weighed amounts could overflow. Fleet policies cannot
 yet combine with required-route enumeration, legacy connection/interconnection
 bonuses or a longest-route bonus; these combinations are rejected.
 See the [design review](../../research/18xx/autorouter-design.md).
+
+`subsidyLevels(state, rules, companyId, options)` lists the run's subsidy levels: the run
+earning most revenue, then each earning most revenue with more subsidy than the last, until no
+run pays more. Each is a `RouteEvaluation` result checked as the game pays it, its routes
+naming the stops they pass in `passedStops`, with whether it is proved; `complete` says no run
+pays more subsidy than the last. It needs an additive fleet policy (below) whose passable stops
+each take one place of a train's distance, as 1860's towns and halts do, and returns no levels
+where no stop pays a subsidy or the run's trains are routed in searches of their own. The
+worker answers a request with `subsidyLevels: true` with `{ levels }`.
+
+A fleet policy under which a fleet earns what its routes earn each alone is an
+additive one: every stop pays each train that calls there, and nothing is paid for
+hexes or to chains, as in 1860. The policy then only keeps routes from running
+together, and the search is shorter:
+
+- A lone train's one best route through the fleet's root is searched for with the
+  bound and the alike-connection rule above. For a train that chooses its calls
+  the bound counts a stop it ran through without calling there among those it may
+  yet call at, and a stop's subsidy with what it pays the train.
+- Several trains' routes are listed whole. The selector then takes each train's
+  most valuable routes only as far as a better fleet could need them: those worth
+  more than the best fleet found less the other trains' best routes.
+- A listing cut for memory keeps its more valuable routes. Where those reach below
+  what a better fleet could need, the fleet is proved and is not reported as
+  memory-limited.
+
+Where routes keep to their own track, a route is held against those that reach the
+same stops only when the selector drops the routes another covers. The
+[design review](../../research/18xx/autorouter-design.md#additive-fleets-the-best-route-alone-and-leading-routes)
+gives the reasons and the recorded play behind them.
 
 ## Build and verification
 
@@ -220,6 +258,9 @@ Tests exercise the public interface, compare with exhaustive enumeration on
 small maps, and use both titles' actual maps and every train definition. The
 native suite includes a separate unpruned permutation oracle, and generated
 networks that hold the pruned searches to a listing of every route
-(`PRUNING_CASES=20000 cargo test --locked --lib pruning` runs more of them).
+(`PRUNING_CASES=20000 cargo test --locked --lib pruning` runs more of them;
+`PASSING_CASES=6000 cargo test --release --locked --test correctness lone_trains`
+runs more fleets under 1860's route rules against the oracle, and `PASSING_SEED`
+draws others).
 Build the package before running title tests so they use the current WASM
 artifact.

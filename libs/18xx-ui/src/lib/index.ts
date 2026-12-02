@@ -186,6 +186,12 @@ export { default as OfferAuctionBidding } from './auctions/OfferAuctionBidding.s
 export { default as WaterfallAuctionLots } from './auctions/WaterfallAuctionLots.svelte'
 export { default as SelectionAuctionLots } from './auctions/SelectionAuctionLots.svelte'
 export { default as SelectionAuctionBidding } from './auctions/SelectionAuctionBidding.svelte'
+export { default as DescendingSaleLots } from './auctions/DescendingSaleLots.svelte'
+export {
+    DescendingSaleModule,
+    type DescendingSaleLot,
+    type DescendingSaleSession
+} from './session/descendingSaleModule.svelte.js'
 export { default as CompanyAuctionBidding } from './stock/CompanyAuctionBidding.svelte'
 export { default as CompanyFormation } from './stock/CompanyFormation.svelte'
 export { default as CompanyPar } from './stock/CompanyPar.svelte'
@@ -201,6 +207,7 @@ export {
     type ShareActionNames
 } from './stock/shareActions.svelte.js'
 export { describeShareAction } from './stock/shareActionHistory.js'
+export { combinedMarketMove, marketMoveText } from './stock/marketMoveText.js'
 export { default as StockPanelHeading } from './stock/StockPanelHeading.svelte'
 export { default as CompanyActionPanel } from './stock/CompanyActionPanel.svelte'
 
@@ -221,7 +228,11 @@ export {
     MarketTokenSize,
     MarketZoneBannerHeight,
     MarketTabHeight,
-    marketGeometry
+    MarketWaitingRowHeight,
+    marketGeometry,
+    marketTokenLayout,
+    type MarketSide,
+    type MarketWaiting
 } from './stock/marketTokenLayout.js'
 
 export { LoanRateTableHeight } from './loans/loanRateTable.js'
@@ -298,3 +309,25 @@ export {
     describeSizedCompanyAction,
     type SizedCompanyHistoryTerms
 } from './sizedCompanies/sizedCompanyHistory.js'
+export { default as TitlePanel } from './table/TitlePanel.svelte'
+export { default as OperatingOrderList } from './table/OperatingOrderList.svelte'
+export {
+    operatingOrderList,
+    parSlotChoices,
+    type OperatingOrderOptions,
+    type OperatingOrderRow,
+    type OperatingOrderSlot,
+    type OperatingOrderView,
+    type OperatingStanding
+} from './table/operatingOrderList.js'
+export { default as InvestorChoice } from './foreignInvestors/InvestorChoice.svelte'
+export { default as InvestorMerger } from './foreignInvestors/InvestorMerger.svelte'
+export { default as TrainPrivateExchange } from './privates/TrainPrivateExchange.svelte'
+export { CountryFlags, flagDisc, investorFlags, type Country } from './foreignInvestors/flags.js'
+export { describeInvestorTitleAction } from './foreignInvestors/investorHistory.js'
+export * from './foreignInvestors/foreignInvestorModule.svelte.js'
+export * from './privates/trainPrivateModule.svelte.js'
+export {
+    permitCompanyPresentation,
+    type PermitPresentationOptions
+} from './foreignInvestors/permitPresentation.js'

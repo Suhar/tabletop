@@ -9,7 +9,8 @@ import {
     type Notification
 } from '@tabletop/common'
 import { SyntheticDefinition as Definition } from './tests/syntheticGame.js'
-import { createSyntheticHost, syntheticUser } from './tests/syntheticHost.js'
+import { createSyntheticHost, recordTurnReminders, syntheticUser } from './tests/syntheticHost.js'
+import { DEFERRED_TURN_REMINDER_INDEX, FIRST_TURN_REMINDER_INDEX } from './turnReminders.js'
 import {
     DisallowedActionError,
     DisallowedPlayerVoteError,
@@ -165,6 +166,44 @@ describe('Undo votes', () => {
         expect(host.summary()).toEqual(['0:s1', '1:s2'])
     })
 
+    it('tells the player who asked when their undo request is declined', async () => {
+        const host = createHost()
+        await host.apply(host.step('s1', 'p1'))
+        await host.apply(host.step('s2', 'p2'))
+        await host.request(0, 'p1')
+        vi.mocked(host.notifications.sendNotification).mockClear()
+
+        await host.vote(false, 'p3')
+        expect(host.sentUserNotifications()).toEqual([
+            expect.objectContaining({
+                action: UserNotificationAction.UndoVoteDeclined,
+                data: expect.objectContaining({
+                    user: { id: 'p1' },
+                    decliner: { id: 'p3', name: 'p3' }
+                })
+            })
+        ])
+
+        vi.mocked(host.notifications.sendNotification).mockClear()
+        await host.vote(false, 'p2')
+        expect(host.sentUserNotifications()).toEqual([])
+    })
+
+    it.each([
+        ['withdraws', (host: ReturnType<typeof createHost>) => host.withdraw('p1')],
+        ['declines', (host: ReturnType<typeof createHost>) => host.vote(false, 'p1')]
+    ])('tells nobody when the player who asked %s', async (_, close) => {
+        const host = createHost()
+        await host.apply(host.step('s1', 'p1'))
+        await host.apply(host.step('s2', 'p2'))
+        await host.request(0, 'p1')
+        vi.mocked(host.notifications.sendNotification).mockClear()
+
+        await close(host)
+        expect(host.game.vote).toBeUndefined()
+        expect(host.sentUserNotifications()).toEqual([])
+    })
+
     it('lets only the player who asked withdraw the vote', async () => {
         const host = createHost()
         await host.apply(host.step('s1', 'p1'))
@@ -246,6 +285,56 @@ describe('Undo votes', () => {
         expect(host.game.vote).toBeUndefined()
     })
 
+    it('reminds the Player whose turn it becomes when the vote passes', async () => {
+        const host = createHost()
+        const reminders = recordTurnReminders(host)
+        await host.apply(host.step('s1', 'p1'))
+        await host.apply(host.step('s2', 'p2'))
+        await host.request(0, 'p1')
+        await host.vote(true, 'p2')
+        reminders.forgetReminders()
+
+        await host.vote(true, 'p3')
+        expect(host.state().activePlayerIds).toEqual(['p1'])
+        expect(reminders.reminderTimings()).toEqual([
+            { userId: 'p1', reminderIndex: FIRST_TURN_REMINDER_INDEX, delay: 60 }
+        ])
+    })
+
+    it('reminds the Player whose turn it was and stays when the vote passes', async () => {
+        const host = createHost()
+        const reminders = recordTurnReminders(host)
+        await host.apply(host.step('s1', 'p1'))
+        await host.apply(host.tally('t1', 'p2'))
+        await host.apply(host.tally('t2', 'p2'))
+        await host.request(1, 'p1')
+        await host.vote(true, 'p2')
+        reminders.forgetReminders()
+
+        await host.vote(true, 'p3')
+        expect(host.summary()).toEqual(['0:s1'])
+        expect(host.state().activePlayerIds).toEqual(['p2'])
+        expect(reminders.reminderTimings()).toEqual([
+            { userId: 'p2', reminderIndex: FIRST_TURN_REMINDER_INDEX, delay: 60 }
+        ])
+    })
+
+    it('reminds the last Player to agree later when the turn becomes theirs', async () => {
+        const host = createHost()
+        const reminders = recordTurnReminders(host)
+        await host.apply(host.step('s1', 'p1'))
+        await host.apply(host.step('s2', 'p2'))
+        await host.request(1, 'p1')
+        await host.vote(true, 'p3')
+        reminders.forgetReminders()
+
+        await host.vote(true, 'p2')
+        expect(host.state().activePlayerIds).toEqual(['p2'])
+        expect(reminders.reminderTimings()).toEqual([
+            { userId: 'p2', reminderIndex: DEFERRED_TURN_REMINDER_INDEX, delay: 4 * 60 * 60 }
+        ])
+    })
+
     it('needs only the players with accounts to agree', async () => {
         const host = createHost()
         delete host.game.players[2].userId
@@ -319,9 +408,11 @@ describe('Call votes', () => {
         expect(
             host.game.vote?.kind === PlayerVoteKind.Call && host.game.vote.decliningPlayerIds
         ).toEqual(['p2'])
+        vi.mocked(host.notifications.sendNotification).mockClear()
         await host.vote(false, 'p3')
         expect(host.game.vote).toBeUndefined()
         expect(host.state().result).toBeUndefined()
+        expect(host.sentUserNotifications()).toEqual([])
         await host.apply(host.step('s1', 'p1'))
     })
 

@@ -30,7 +30,11 @@
         MarketTokenSize,
         MarketScenePadding,
         MarketZoneBannerHeight,
-        MarketTabHeight
+        MarketTabHeight,
+        MarketWaitingRowHeight,
+        splitWaitingCompanies,
+        type MarketSide,
+        type MarketWaiting
     } from './marketTokenLayout.js'
 
     let {
@@ -44,6 +48,7 @@
         cell = DefaultMarketCell,
         wraps = [],
         markers = [],
+        waiting,
         renderScale = 1
     }: {
         chart: StockMarketChart
@@ -58,12 +63,21 @@
         wraps?: readonly number[]
         /** The title's markers, each hung as a tab under its space. */
         markers?: readonly MarketMarker[]
+        /**
+         * Companies drawn in a row beside their space, above or below the market, rather than on
+         * it; each side's row is kept, empty or not, while this is given.
+         */
+        waiting?: MarketWaiting
         renderScale?: number
     } = $props()
     // Below this width a three-digit price at full size reaches the space's right edge.
     const NarrowCellWidth = 34
     const geometry = $derived(
-        marketGeometry(chart, cell, zones, { wraps, tabs: markers.length > 0 })
+        marketGeometry(chart, cell, zones, {
+            wraps,
+            tabs: markers.length > 0,
+            waitingSides: waiting?.sides ?? []
+        })
     )
     const lines = $derived(
         geometry.lineTops.map((top, line) => ({
@@ -121,17 +135,36 @@
                 : []
         })
     }
-    let tokens = $derived(marketTokenLayout(chart, market, geometry))
+    let tokens = $derived(marketTokenLayout(chart, market, geometry, waiting?.companyIds))
+    const onMarket = $derived(splitWaitingCompanies(market, waiting?.companyIds ?? []).onMarket)
+    // Each line's sides holding a waiting company, which say what the row holds.
+    const labelledRows = $derived(
+        new Set(
+            tokens.flatMap((token) =>
+                token.waiting
+                    ? [
+                          `${geometry.columnLines[chart.space(token.spaceId).column]}:${token.waiting}`
+                      ]
+                    : []
+            )
+        )
+    )
+    function tokenName(token: (typeof tokens)[number]): string {
+        const name = companyName(token.companyId)
+        return token.waiting && waiting
+            ? `${name}: ${waiting.label}, ${chart.space(token.spaceId).price}`
+            : name
+    }
     let hoveredSpace: string | undefined = $derived.by(() => {
         market
         animation?.updatingVisibleState
         return undefined
     })
     const expanded = $derived(
-        hoveredSpace ? expandedMarketStack(chart, market, hoveredSpace, geometry) : []
+        hoveredSpace ? expandedMarketStack(chart, onMarket, hoveredSpace, geometry) : []
     )
     const expandedIds = $derived(
-        market.stacks.find((stack) => stack.spaceId === hoveredSpace)?.companyIds ?? []
+        onMarket.stacks.find((stack) => stack.spaceId === hoveredSpace)?.companyIds ?? []
     )
     const hitbox = $derived(
         expanded.length
@@ -168,8 +201,14 @@
         if (!activeSession) return
         const listener = async ({ to, from, action, animationContext }: MarketStateChange) => {
             if (!from || !board || getComputedStyle(board).visibility !== 'visible') return
-            const before = marketTokenLayout(chart, from, geometry)
-            const after = marketTokenLayout(chart, to, geometry)
+            // Only a scene given rows draws companies waiting beside the market.
+            const before = marketTokenLayout(
+                chart,
+                from.stockMarket,
+                geometry,
+                waiting && from.waiting
+            )
+            const after = marketTokenLayout(chart, to.stockMarket, geometry, waiting && to.waiting)
             if (JSON.stringify(before) === JSON.stringify(after)) return
             hoveredSpace = undefined
             // The market shown when the run began; a newer one published meanwhile, such as a
@@ -246,6 +285,18 @@
     }
 </script>
 
+{#snippet waitingRow(line: number, side: MarketSide)}
+    {#if waiting?.sides.includes(side)}<div
+            class="waiting-row {side}"
+            style:width={`${geometry.width * renderScale}px`}
+            style:height={`${MarketWaitingRowHeight * renderScale}px`}
+        >
+            {#if labelledRows.has(`${line}:${side}`)}<span class="waiting-label"
+                    >{waiting.label}</span
+                >{/if}
+        </div>{/if}
+{/snippet}
+
 <div
     class="market"
     bind:this={board}
@@ -293,6 +344,7 @@
                                     >{:else}<span class="banner-tick"></span>{/if}
                             </div>{/each}
                     </div>{/if}
+                {@render waitingRow(line, 'above')}
                 <div
                     class="grid"
                     class:narrow={cell.width < NarrowCellWidth}
@@ -385,6 +437,7 @@
                             >
                         {/each}
                     </div>{/if}
+                {@render waitingRow(line, 'below')}
             </div>
         {/each}
         {#if hitbox}<div
@@ -416,8 +469,11 @@
                         <div
                             class="token-payload"
                             role="img"
-                            aria-label={companyName(token.companyId)}
-                            onpointerenter={() => expandStack(token.spaceId)}
+                            aria-label={tokenName(token)}
+                            title={token.waiting ? tokenName(token) : undefined}
+                            onpointerenter={() => {
+                                if (!token.waiting) expandStack(token.spaceId)
+                            }}
                         >
                             <CompanyToken
                                 appearance={appearances[token.companyId]}
@@ -518,6 +574,26 @@
     }
     .marker-tabs {
         position: relative;
+    }
+    .waiting-row {
+        position: relative;
+    }
+    .waiting-row.below {
+        border-top: calc(1px * var(--render-scale)) dashed
+            light-dark(rgb(37 59 53 / 0.35), rgb(227 233 239 / 0.3));
+    }
+    .waiting-row.above {
+        border-bottom: calc(1px * var(--render-scale)) dashed
+            light-dark(rgb(37 59 53 / 0.35), rgb(227 233 239 / 0.3));
+    }
+    .waiting-label {
+        position: absolute;
+        left: calc(4px * var(--render-scale));
+        top: 50%;
+        translate: 0 -50%;
+        font-size: calc(11px * var(--render-scale));
+        opacity: 0.75;
+        white-space: nowrap;
     }
     .tab {
         position: absolute;

@@ -17,7 +17,6 @@
         presides,
         privateOwner,
         sameOwner,
-        trainsOwnedBy,
         sharesOwned,
         type Company,
         type Owner
@@ -117,7 +116,7 @@
     const marketPrice = $derived(marketSpace?.price)
     const valueMark = $derived(marketValueMark(marketSpace, session.presentation.marketZones))
     const shareStatus = $derived(session.companyShareStatus(company.id))
-    const trains = $derived(trainsOwnedBy(gameState, owner))
+    const trains = $derived(session.ownedTrains(owner))
     const marks = $derived(session.presentation.companyMarks?.(gameState, company.id) ?? [])
     const tokenBadges = $derived(
         session.presentation.companyTokenBadges?.(gameState, company.id) ?? []
@@ -457,7 +456,8 @@
                 <span>Par</span><strong>{parPrice}</strong>
             </div>{/if}
         {@render marketValue()}
-        {#if session.loans.rules && company.kind !== 'private' && company.started}<div>
+        {#if session.loans.borrows(company.id) && company.kind !== 'private' && company.started}<div
+            >
                 <span>{session.presentation.loanTerms?.name ?? 'Loans'}</span><strong
                     >{session.loans.held(company.id)}</strong
                 >

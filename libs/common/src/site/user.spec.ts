@@ -2,14 +2,33 @@ import { describe, expect, it } from 'vitest'
 import {
     accountStatusAfterCompletionCheck,
     canHoldAuthenticatedSession,
+    externalIdsByService,
     isAbandonedSignUp,
     Role,
     UserStatus,
     isReservedUsername,
+    isEmailLikeUsername,
     receivesGameAndCompetitionEmail,
+    receivesGameEmail,
     wantsGameAndCompetitionEmails,
     withAssignedRoles
 } from './user.js'
+
+describe('externalIdsByService', () => {
+    it('keys each linked external id by its service', () => {
+        const linked = externalIdsByService({
+            externalIds: ['google:1234', 'discord:5678:extra']
+        })
+        expect([...linked]).toEqual([
+            ['google', 'google:1234'],
+            ['discord', 'discord:5678:extra']
+        ])
+    })
+
+    it('has nothing linked without a user', () => {
+        expect(externalIdsByService(undefined).size).toBe(0)
+    })
+})
 
 describe('withAssignedRoles', () => {
     it('keeps non-assignable roles and replaces the assignable ones', () => {
@@ -98,6 +117,16 @@ describe('game and competition emails', () => {
     })
 })
 
+describe('receivesGameEmail', () => {
+    it('sends game emails only to an account that can still sign in', () => {
+        const account = { email: 'a@example.test' }
+        expect(receivesGameEmail({ ...account, status: UserStatus.Active })).toBe(true)
+        expect(receivesGameEmail({ ...account, status: UserStatus.Incomplete })).toBe(true)
+        expect(receivesGameEmail({ ...account, status: UserStatus.Inactive })).toBe(false)
+        expect(receivesGameEmail({ ...account, status: UserStatus.Deleted })).toBe(false)
+    })
+})
+
 describe('isReservedUsername', () => {
     it('reserves any username containing the word deleted, however it is spaced', () => {
         expect(isReservedUsername('Deleted player 3')).toBe(true)
@@ -105,6 +134,14 @@ describe('isReservedUsername', () => {
         expect(isReservedUsername('the.dele ted_one')).toBe(true)
         expect(isReservedUsername('Delete')).toBe(false)
         expect(isReservedUsername('Alice')).toBe(false)
+    })
+})
+
+describe('isEmailLikeUsername', () => {
+    it('flags any username containing "@"', () => {
+        expect(isEmailLikeUsername('alice@example.com')).toBe(true)
+        expect(isEmailLikeUsername('@alice')).toBe(true)
+        expect(isEmailLikeUsername('Alice')).toBe(false)
     })
 })
 

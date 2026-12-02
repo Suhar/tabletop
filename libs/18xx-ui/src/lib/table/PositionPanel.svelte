@@ -68,6 +68,7 @@
         WaterfallAuction: 'Private auction',
         AuctionBidding: 'Auction bidding',
         SelectionAuction: 'Private auction',
+        DescendingSale: 'Private sale',
         LayingTrack: 'Track construction',
         PlacingStation: 'Station placement',
         RunningTrains: 'Train operations',
@@ -192,6 +193,7 @@
             ),
             detailLines: description.detailLines ?? [],
             trainDefinitionIds: trainCards.length ? [] : (description.trainDefinitionIds ?? []),
+            trainAttachments: trainCards.length ? [] : (description.trainAttachments ?? []),
             track:
                 isLayTile(action) || isPrivateTileLay(action)
                     ? action.metadata
@@ -276,6 +278,7 @@
                         />{#if latest.trainDefinitionIds.length}{' '}<span class="trains"
                                 ><TrainBadgeList
                                     definitionIds={latest.trainDefinitionIds}
+                                    attachments={latest.trainAttachments}
                                     name={(id) => session.trainDepot.trainDefinition(id).name}
                                     colors={trainColors}
                                 /></span
@@ -312,6 +315,7 @@
                                     class="trains"
                                     ><TrainBadgeList
                                         definitionIds={consequence.description.trainDefinitionIds}
+                                        attachments={consequence.description.trainAttachments}
                                         name={(id) => session.trainDepot.trainDefinition(id).name}
                                         colors={trainColors}
                                     /></span

@@ -24,7 +24,13 @@ export enum ExternalAuthService {
     Discord = 'discord'
 }
 
-export function externalIdentityProvider(externalId: string): string {
+export function externalIdsByService(
+    user: Pick<User, 'externalIds'> | undefined
+): Map<string, string> {
+    return new Map(user?.externalIds.map((id) => [externalIdService(id), id]) ?? [])
+}
+
+function externalIdService(externalId: string): string {
     return externalId.split(':', 2)[0]
 }
 
@@ -95,7 +101,8 @@ export const UserPreferences = Type.Object({
     reminderHours: Type.Optional(ReminderHours),
     turnReminders: Type.Optional(TurnReminderChoices),
     gameAndCompetitionEmails: Type.Optional(Type.Boolean()),
-    locale: Type.Optional(LocaleTag)
+    locale: Type.Optional(LocaleTag),
+    shareTimeDifference: Type.Optional(Type.Boolean())
 })
 
 export function turnReminderChoices(preferences: UserPreferences | undefined): TurnReminderChoices {
@@ -134,6 +141,12 @@ export function receivesGameAndCompetitionEmail<T extends Pick<User, 'email' | '
     user: T
 ): user is T & { email: string } {
     return Boolean(user.email) && wantsGameAndCompetitionEmails(user.preferences)
+}
+
+export function receivesGameEmail<T extends Pick<User, 'status' | 'email' | 'preferences'>>(
+    user: T
+): user is T & { email: string } {
+    return canHoldAuthenticatedSession(user) && receivesGameAndCompetitionEmail(user)
 }
 
 export type UserCreateRequest = Type.Static<typeof UserCreateRequest>
@@ -187,6 +200,11 @@ export function isReservedUsername(username: string): boolean {
         .toLowerCase()
         .replace(/[^a-z]/g, '')
         .includes('deleted')
+}
+
+// Password sign-in also accepts an Email Address, so no newly chosen Username may contain "@".
+export function isEmailLikeUsername(username: string): boolean {
+    return username.includes('@')
 }
 
 export function deletedAccountRecord(

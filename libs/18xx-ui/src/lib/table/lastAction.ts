@@ -189,6 +189,17 @@ export function pricedValue(
     return price?.connective === 'for' ? `for ${price.amount}` : description.value
 }
 
+export function ledgerValue(
+    action: GameAction,
+    description: HistoryDescription,
+    delta: number
+): string | undefined {
+    if (!description.value) return undefined
+    return !delta || description.cashBeyondValue || isDistributeEarnings(action)
+        ? pricedValue(action, description)
+        : undefined
+}
+
 export function payoutRecipients(
     payout: DistributeEarnings,
     ownerName: (owner: Owner) => string,

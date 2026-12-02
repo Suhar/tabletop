@@ -19,10 +19,14 @@ import {
     AccountChangeType,
     EmailService,
     type EmailRecipient,
+    type PasswordResetEmail,
     type GameStartedEmail,
     type LeagueSeasonResultsEmail,
     type LeagueSeasonStartEmail,
-    type LeagueSignUpEmail
+    type LeagueSignUpEmail,
+    type TimeDifferenceNoticeEmail,
+    type TurnStalledEmail,
+    type AdminMessageEmail
 } from './emailService.js'
 import { NullEmailService } from './nullEmailService.js'
 import type { ContentReportEmail } from '../moderation/contentReports.js'
@@ -38,10 +42,14 @@ type EmailRendering = {
     templates: typeof import('@tabletop/email')
 }
 
+export type EmailServiceOptions = {
+    replyTo?: string
+}
+
 export class ResendEmailService implements EmailService {
     private resend!: Resend
     private rendering?: Promise<EmailRendering>
-    private constructor() {}
+    private constructor(private readonly replyTo: string | undefined) {}
 
     // The templates pull in the whole react-email component set, which is too costly to
     // import while the backend starts; load it with the first email instead.
@@ -53,13 +61,19 @@ export class ResendEmailService implements EmailService {
         return this.rendering
     }
 
-    private async send(to: string, subject: string, html: string): Promise<void> {
+    private async send(
+        to: string,
+        subject: string,
+        html: string,
+        { offerReply = false }: { offerReply?: boolean } = {}
+    ): Promise<void> {
         const { templates } = await this.loadRendering()
         await this.resend.emails.send({
             from: 'noreply@boardtogether.games',
             to,
             subject,
             html,
+            ...(offerReply && this.replyTo ? { replyTo: this.replyTo } : {}),
             // Sent rather than left for Resend to derive from the HTML, for clients that cannot
             // show the HTML, such as old Eudora.
             text: templates.emailPlainText(html),
@@ -69,8 +83,11 @@ export class ResendEmailService implements EmailService {
         })
     }
 
-    static async createEmailService(secretsService: SecretsService): Promise<EmailService> {
-        const emailService = new ResendEmailService()
+    static async createEmailService(
+        secretsService: SecretsService,
+        { replyTo }: EmailServiceOptions = {}
+    ): Promise<EmailService> {
+        const emailService = new ResendEmailService(replyTo)
         const resendKey = await secretsService.getSecret('RESEND_API_KEY')
         if (!resendKey) {
             return new NullEmailService()
@@ -92,11 +109,15 @@ export class ResendEmailService implements EmailService {
         await this.send(to.email, templates.m.email_verification_subject({}, { locale }), emailHTML)
     }
 
-    async sendPasswordResetEmail(token: string, url: string, to: EmailRecipient): Promise<void> {
+    async sendPasswordResetEmail({ to, ...props }: PasswordResetEmail): Promise<void> {
         const { render, templates } = await this.loadRendering()
         const { locale } = to
         const emailHTML = await render(
-            templates.PasswordReset({ url, expiresInMinutes: CHALLENGE_LIFETIME_MINUTES, locale })
+            templates.PasswordReset({
+                ...props,
+                expiresInMinutes: CHALLENGE_LIFETIME_MINUTES,
+                locale
+            })
         )
         await this.send(
             to.email,
@@ -346,6 +367,52 @@ export class ResendEmailService implements EmailService {
             ),
             emailHTML
         )
+    }
+
+    async sendTimeDifferenceNoticeEmail({
+        to,
+        ...props
+    }: TimeDifferenceNoticeEmail): Promise<void> {
+        const { render, templates } = await this.loadRendering()
+        const emailHTML = await render(
+            templates.TimeDifferenceNotice({ ...props, locale: to.locale })
+        )
+        await this.send(
+            to.email,
+            `Other players will see your time difference from ${templates.timeDifferenceNoticeStartDate(props.startsAt)}`,
+            emailHTML
+        )
+    }
+
+    async sendTurnStalledEmail({ to, ...props }: TurnStalledEmail): Promise<void> {
+        await this.sendReplyable(to, ({ templates, replyable, locale }) => ({
+            subject: templates.m.email_turn_stalled_subject({ game: props.gameName }, { locale }),
+            body: templates.TurnStalled({ ...props, replyable, locale })
+        }))
+    }
+
+    async sendAdminMessageEmail({ to, ...props }: AdminMessageEmail): Promise<void> {
+        await this.sendReplyable(to, ({ templates, replyable, locale }) => ({
+            subject: templates.adminMessageSubject({ game: props.game, locale }),
+            body: templates.AdminMessage({ ...props, replyable, locale })
+        }))
+    }
+
+    private async sendReplyable(
+        to: EmailRecipient,
+        compose: (context: {
+            templates: EmailRendering['templates']
+            replyable: boolean
+            locale: EmailRecipient['locale']
+        }) => { subject: string; body: Parameters<EmailRendering['render']>[0] }
+    ): Promise<void> {
+        const { render, templates } = await this.loadRendering()
+        const { subject, body } = compose({
+            templates,
+            replyable: Boolean(this.replyTo),
+            locale: to.locale
+        })
+        await this.send(to.email, subject, await render(body), { offerReply: true })
     }
 
     async sendLeagueSeasonResultsEmail({ to, ...props }: LeagueSeasonResultsEmail): Promise<void> {

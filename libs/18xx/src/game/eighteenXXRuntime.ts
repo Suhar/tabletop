@@ -6,6 +6,7 @@ import { auctionActions } from '../auctions/auctionActions.js'
 import { BidBoxStockRoundHandler, bidBoxActions } from '../auctions/bidBoxes.js'
 import { OfferAuctionHandler } from '../auctions/offerAuctionHandler.js'
 import { SelectionAuctionHandler } from '../auctions/selectionAuctionHandler.js'
+import { DescendingSaleHandler, descendingSaleActions } from '../auctions/descendingSaleActions.js'
 import { WaterfallAuctionHandler } from '../auctions/waterfallAuctionHandler.js'
 import { companyActions } from '../company/companyActions.js'
 import { PendingParHandler } from '../company/pendingPar.js'
@@ -79,6 +80,7 @@ import { stationActions } from '../stations/stationActions.js'
 import { AutomaticStockTurnHandler } from '../stock/automaticStockTurnHandler.js'
 import { stockActions } from '../stock/stockActions.js'
 import { StockInstructionHandler } from '../stock/stockInstructionHandler.js'
+import { stockRoundRepeats } from '../stock/repeatStockRound.js'
 import { recordsTurnPurchases } from '../stock/turnPurchases.js'
 import { StockRoundHandler } from '../stock/stockRoundHandler.js'
 import {
@@ -126,6 +128,7 @@ function validateStateComposition(
         | 'offerAuctionRules'
         | 'auctionRules'
         | 'selectionAuctionRules'
+        | 'descendingSaleRules'
         | 'bidBoxRules'
         | 'loanRules'
         | 'cashCrisisRules'
@@ -147,6 +150,7 @@ function validateStateComposition(
         ['offerAuction', !!options.offerAuctionRules],
         ['openingAuction', !!options.auctionRules],
         ['selectionAuction', !!options.selectionAuctionRules],
+        ['descendingSale', !!options.descendingSaleRules],
         ['bidBoxes', !!options.bidBoxRules],
         ['pendingPar', !!options.companyRules.parAfterAward],
         ['presidencyExchanges', !!options.stockRules.presidencyExchange?.choice],
@@ -262,9 +266,12 @@ export function createEighteenXXRuntime<
         corporateFinanceRules && financeTiming === timing
             ? new CorporateFinanceHandler(handler, corporateFinanceRules)
             : handler
-    // Issuing after buying trains can take the operating company's price to zero.
-    const closesOwnTurnAtZeroAfterFinance = (handler: Handler): Handler =>
-        financeTiming === 'after-trains' ? closesOwnTurnAtZero(handler) : handler
+    // Issuing after buying trains, or loans for a train that fall short of its price, can take
+    // the operating company's price to zero.
+    const buyingTrainsReachesZero =
+        financeTiming === 'after-trains' || !!options.trainRules.borrowing?.fallsShort
+    const closesOwnTurnAtZeroWhileBuying = (handler: Handler): Handler =>
+        buyingTrainsReachesZero ? closesOwnTurnAtZero(handler) : handler
     const endsFinanceStep = (handler: Handler): Handler =>
         corporateFinanceRules
             ? {
@@ -296,7 +303,8 @@ export function createEighteenXXRuntime<
             ? new PresidencyClaimsHandler(handler, { stockRules: rules, receivershipRules })
             : handler
     const familySteps = options.operatingSteps ?? OperatingStepStates
-    const loanStep = !!loanRules && !loanRules.automatic
+    const loanStep = !!loanRules && !loanRules.automatic && !loanRules.neverRepaid
+    const borrowsInTurn = !!loanRules && !loanRules.automatic && !loanRules.borrowsInLoanStepOnly
     const operatingSteps = loanStep ? [...familySteps, 'RepayingLoans'] : familySteps
     const after = (step: string) => stateAfterOperatingStep(step, operatingSteps)
     assert(
@@ -307,9 +315,14 @@ export function createEighteenXXRuntime<
         options.stationsWithTrack
             ? new StationsWithTrackHandler(handler, options.stationRules, after('LayingTrack'))
             : handler
+    // A loan's move left can take the company's price to zero; it closes then.
     const allowsLoans = (handler: Handler): Handler =>
-        loanRules && loanStep && !loanRules.borrowsInLoanStepOnly
-            ? new LoanTakingHandler(handler, loanRules)
+        loanRules && borrowsInTurn
+            ? new LoanTakingHandler(handler, loanRules, (state) =>
+                  zeroPriceClosure && corporationAwaitingClosure(state, zeroPriceClosure.market)
+                      ? ClosingOperatingCorporationState
+                      : undefined
+              )
             : handler
     // Where interest falls due after the run, it is paid before anything else on earnings.
     const paysInterestFirst = (handler: Handler): Handler =>
@@ -388,6 +401,16 @@ export function createEighteenXXRuntime<
                   )
               }
             : {}),
+        ...(options.descendingSaleRules
+            ? {
+                  DescendingSale: endsGame(
+                      decides(
+                          'DescendingSale',
+                          new DescendingSaleHandler(options.descendingSaleRules)
+                      )
+                  )
+              }
+            : {}),
         ...(trainFundingRules
             ? {
                   FundingTrain: endsGame(
@@ -448,7 +471,10 @@ export function createEighteenXXRuntime<
                                                     companyRules
                                                 ),
                                                 (state) => {
-                                                    if (!state.stockRound.completed)
+                                                    if (
+                                                        !state.stockRound.completed ||
+                                                        stockRoundRepeats(state, rules.round)
+                                                    )
                                                         return 'StockRound'
                                                     state.activePlayerIds = []
                                                     return 'StartingOperatingSet'
@@ -573,7 +599,7 @@ export function createEighteenXXRuntime<
                         'BuyingTrains',
                         decides(
                             'BuyingTrains',
-                            closesOwnTurnAtZeroAfterFinance(
+                            closesOwnTurnAtZeroWhileBuying(
                                 allowsCorporateFinance(
                                     trainFundingRules
                                         ? new BuyingTrainsHandler(
@@ -792,6 +818,9 @@ export function createEighteenXXRuntime<
             ? stockRoundInterruptionActions(operatingRules, receivershipRules)
             : []),
         ...bidBoxActions(options.bidBoxRules),
+        ...(options.descendingSaleRules
+            ? descendingSaleActions(options.descendingSaleRules, options.endingRules)
+            : []),
         ...(options.titleActions ?? [])
     ])
     validateStateComposition(stateDefinition.schema, options, stateHandlers)

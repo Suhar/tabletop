@@ -23,6 +23,8 @@ export type SolverArc = {
     /** A route runs along the arc only from a stop at or after one of its company's stations. */
     departs_terminal: boolean
     crossings: number
+    /** Hex sides crossed that count toward a counting train's distance, as 1848's gauge changes. */
+    counted_crossings?: number
     /** The path's gauge on the wire: a running gauge, or dual. */
     gauge: RunningGauge | TrackGauge
 }
@@ -31,6 +33,12 @@ export type SolverTrain = {
     distance: number
     /** What a hex side costs on a connection whose track is standard, narrow, or dual throughout. */
     crossing_costs: [number, number, number]
+    /** What each counted crossing a connection makes costs the train's distance. */
+    counted_crossing_cost?: number
+    /** Stops one of which each of the train's routes must call at. */
+    required_stops?: boolean[]
+    /** What a route earns by how many hexes of the marked stops it calls at, from none. */
+    stop_count_bonus?: { stops: boolean[]; amounts: number[] }
     requires_city: boolean
     visit_costs: number[]
     revenues: number[]
@@ -54,6 +62,10 @@ export type SolverTrain = {
     allowed_stops: boolean[]
     /** The stops the train may pass without calling at them. */
     optional: boolean[]
+    /** The stops the train's routes may begin or end at, of those the stops allow; all unless given. */
+    ends?: boolean[]
+    /** The train calls only at its route's two ends, passing every stop between them. */
+    ends_only?: boolean
     /** What calling at each stop pays the treasury beside the route's revenue. */
     subsidies: number[]
     fleet?: {
@@ -103,20 +115,37 @@ export type SolverProblem = {
     pace_ms?: number
     memory_budget_bytes: number
     fleet?: SolverFleet
+    /**
+     * Asks for every subsidy level of the run: the run earning most revenue, then each earning
+     * most revenue with more subsidy than the last. Only an additive fleet's.
+     */
+    subsidy_levels?: boolean
 }
 const Index = Type.Integer({ minimum: 0 })
 const Time = Type.Number({ minimum: 0 })
+const SolverRoutes = Type.Array(
+    Type.Object({
+        train: Index,
+        connections: Type.Array(Type.Object({ from: Index, to: Index, paths: Type.Array(Index) })),
+        extension: Type.Array(Index),
+        /** The passable stops the route passes, where it is one level's of several. */
+        passed: Type.Optional(Type.Array(Index))
+    })
+)
 export const SolverSolution = Type.Object({
     revenue: Index,
     subsidy: Index,
-    routes: Type.Array(
-        Type.Object({
-            train: Index,
-            connections: Type.Array(
-                Type.Object({ from: Index, to: Index, paths: Type.Array(Index) })
-            ),
-            extension: Type.Array(Index)
-        })
+    routes: SolverRoutes,
+    /** Each subsidy level's run, the least subsidy first, where levels were asked for. */
+    levels: Type.Optional(
+        Type.Array(
+            Type.Object({
+                revenue: Index,
+                subsidy: Index,
+                routes: SolverRoutes,
+                exhaustive: Type.Boolean()
+            })
+        )
     ),
     exhaustive: Type.Boolean(),
     path_exhaustive: Type.Boolean(),

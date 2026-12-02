@@ -3,14 +3,19 @@ import { ActionSource, GameCallKind, assertExists, type CallGameAction } from '@
 import type {
     AuctionAwardDetails,
     BuyAuctionLot,
+    BuyLotAtPrice,
     BuyShares,
+    CompleteStockRound,
     CorporateFinance,
     DeclareBankruptcy,
     DiscardTrain,
     FundTrain,
     LayTile,
+    LowerLotPrice,
+    OfferPurchase,
     PresidencyChange,
     ResolveAuction,
+    ResolveDescendingSale,
     RouteBonus,
     RunTrains,
     StartCompany,
@@ -102,6 +107,44 @@ it('lists a run’s bonuses beneath it, totalled by what earned them', () => {
         historyDescription(run, state, TestMarket, { routeBonusName: (id) => bonusNames[id] })
             .detail
     ).toBe('East–West +$80 · Steamboat +$40 · +$20 at G9')
+})
+
+it('lists the rolling stock each train ran with beside it', () => {
+    // The run records the kind of stock it carried, whatever has become of the piece since.
+    const state = historyStateFixture()
+    const route = (trainId: string, attached?: { ids: string[]; definitionIds: string[] }) => ({
+        trainId,
+        definitionId: '2',
+        start: { locationId: 'A1', nodeId: 'city' },
+        paths: [{ locationId: 'A1', pathId: 'edge-0' }],
+        ...(attached
+            ? { attachmentIds: attached.ids, attachedDefinitionIds: attached.definitionIds }
+            : {}),
+        visits: [],
+        payments: [],
+        distance: 2,
+        revenue: 50
+    })
+    const run = (routes: ReturnType<typeof route>[]): RunTrains => ({
+        id: 'run',
+        gameId: 'history',
+        source: ActionSource.User,
+        playerId: 'alex',
+        type: 'RunTrains',
+        companyId: 'R',
+        routes: [],
+        metadata: { companyId: 'R', revenue: 100, routes }
+    })
+    expect(
+        historyDescription(
+            run([route('a'), route('b', { ids: ['pullman'], definitionIds: ['P'] })]),
+            state,
+            TestMarket
+        )
+    ).toMatchObject({ trainDefinitionIds: ['2', '2'], trainAttachments: [[], ['P']] })
+    expect(
+        historyDescription(run([route('a')]), state, TestMarket).trainAttachments
+    ).toBeUndefined()
 })
 
 it('names a run’s bonus beside its routes and the subsidy beside its revenue', () => {
@@ -279,6 +322,26 @@ it('treats the stock round opening after an operating set as routine', () => {
     })
 })
 
+it('gives the steps recorded with each market move, none for moves recorded without them', () => {
+    const complete: CompleteStockRound = {
+        id: 'complete',
+        gameId: 'history',
+        source: ActionSource.System,
+        type: 'CompleteStockRound',
+        metadata: {
+            nextPlayerOrder: [],
+            marketMoves: [
+                { companyId: 'R', fromMarketSpaceId: '0:0', toMarketSpaceId: '0:2', steps: 2 },
+                { companyId: 'S', fromMarketSpaceId: '0:1', toMarketSpaceId: '0:2', steps: 1 },
+                { companyId: 'T', fromMarketSpaceId: '0:0', toMarketSpaceId: '0:1' }
+            ]
+        }
+    }
+    expect(historyDescription(complete, historyStateFixture(), TestMarket).detail).toMatch(
+        /^\S+ market 100 → 120 \(2 steps\) · \S+ market 110 → 120 \(1 step\) · \S+ market 100 → 110$/
+    )
+})
+
 it('names who went bankrupt, and for which company’s train', () => {
     const bankruptcy: DeclareBankruptcy = {
         id: 'bankrupt',
@@ -411,4 +474,109 @@ it('names what an outgoing president took for the president’s certificate (184
     expect(describe(['one', 'two'])).toBe(
         'Took two 10% certificates for R’s president’s certificate'
     )
+})
+
+it('itemizes the cash a purchase brought or cost beyond its price', () => {
+    const state = historyStateFixture()
+    const buyer = { kind: 'company' as const, companyId: 'R' }
+    const seller = { kind: 'player' as const, playerId: 'alex' }
+    const purchase: OfferPurchase = {
+        id: 'purchase',
+        gameId: 'history',
+        source: ActionSource.User,
+        type: 'OfferPurchase',
+        playerId: 'alex',
+        companyId: 'R',
+        asset: { kind: 'private', privateCompanyId: 'P' },
+        seller,
+        price: 160,
+        metadata: {
+            offer: {
+                id: 'purchase',
+                buyer,
+                asset: { kind: 'private', privateCompanyId: 'P' },
+                seller,
+                price: 160,
+                buyerPlayerId: 'alex',
+                sellerPlayerId: 'alex'
+            },
+            accepted: true,
+            effects: {
+                assets: {
+                    payment: { from: { kind: 'company', companyId: 'PR' }, to: buyer, amount: 45 },
+                    trainIds: [],
+                    privateIds: [],
+                    loans: 0
+                },
+                charges: [{ from: buyer, to: { kind: 'bank' }, amount: 20 }]
+            }
+        }
+    }
+    const description = historyDescription(purchase, state, TestMarket)
+    expect(description).toMatchObject({
+        text: 'Bought P',
+        value: '$160',
+        cashBeyondValue: true,
+        detail: 'From alex · Took $45 from PR’s treasury · Paid $20 to Bank'
+    })
+    delete purchase.metadata?.effects
+    expect(historyDescription(purchase, state, TestMarket)).not.toHaveProperty('cashBeyondValue')
+})
+
+it('describes a sale at falling prices: purchases, cuts and the income when all pass', () => {
+    const state = historyStateFixture()
+    const user = { gameId: 'history', source: ActionSource.User, playerId: 'alex' } as const
+    const buy: BuyLotAtPrice = {
+        ...user,
+        id: 'buy',
+        type: 'BuyLotAtPrice',
+        lotId: 'private',
+        metadata: {
+            award: {
+                lotId: 'private',
+                playerId: 'alex',
+                price: 85,
+                shares: [
+                    { certificateId: 'A:share:1', companyId: 'A', shares: 1, president: false }
+                ]
+            }
+        }
+    }
+    const lower: LowerLotPrice = {
+        ...user,
+        id: 'lower',
+        type: 'LowerLotPrice',
+        lotId: 'private',
+        metadata: { from: 90, to: 85 }
+    }
+    const income: ResolveDescendingSale = {
+        id: 'resolve',
+        gameId: 'history',
+        source: ActionSource.System,
+        type: 'ResolveDescendingSale',
+        metadata: {
+            resolution: {
+                kind: 'income',
+                payments: [
+                    {
+                        from: { kind: 'bank' },
+                        to: { kind: 'player', playerId: 'alex' },
+                        amount: 15
+                    }
+                ]
+            }
+        }
+    }
+    expect(historyDescription(buy, state, TestMarket)).toMatchObject({
+        text: 'Bought private, with 1 A',
+        value: '$85'
+    })
+    expect(historyDescription(lower, state, TestMarket)).toMatchObject({
+        text: 'Lowered private to $85',
+        detail: 'From $90'
+    })
+    expect(historyDescription(income, state, TestMarket)).toMatchObject({
+        text: 'Everyone passed: the sold privates paid their income',
+        detail: 'alex $15'
+    })
 })

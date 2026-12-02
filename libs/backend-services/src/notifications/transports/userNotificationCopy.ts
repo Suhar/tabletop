@@ -92,6 +92,15 @@ export function userNotificationCopy(
                 buttonLabel: m.notification_vote_button({}, options)
             }
         }
+        case UserNotificationAction.UndoVoteDeclined: {
+            const player = format.person(notification.data.decliner.name)
+            return {
+                summary: m.notification_undo_vote_declined_summary({ player, game }, options),
+                heading: m.notification_undo_vote_declined_heading({ player }, options),
+                path,
+                buttonLabel: m.notification_open_game_button({}, options)
+            }
+        }
         case UserNotificationAction.TookOverSeat: {
             const player = format.person(notification.data.formerHolder.name)
             return {
@@ -110,6 +119,22 @@ export function userNotificationCopy(
                 buttonLabel: m.notification_open_dashboard_button({}, options)
             }
         }
+        case UserNotificationAction.GameStartable: {
+            const joined = notification.data.joined
+            return {
+                summary: m.notification_game_startable_summary({ joined, game }, options),
+                heading: m.notification_game_startable_heading({}, options),
+                path,
+                buttonLabel: m.notification_open_dashboard_button({}, options)
+            }
+        }
+        case UserNotificationAction.StartedWithoutYou:
+            return {
+                summary: m.notification_started_without_you_summary({ game }, options),
+                heading: m.notification_started_without_you_heading({}, options),
+                path,
+                buttonLabel: m.notification_open_dashboard_button({}, options)
+            }
     }
 }
 
@@ -118,12 +143,15 @@ function userNotificationPath(notification: UserNotification): string {
         case UserNotificationAction.IsYourTurn:
         case UserNotificationAction.GameStarted:
         case UserNotificationAction.PlayerVoteRequested:
+        case UserNotificationAction.UndoVoteDeclined:
         case UserNotificationAction.TookOverSeat:
             return `/game/${notification.data.game.id}`
         case UserNotificationAction.WasInvited:
         case UserNotificationAction.PlayerJoined:
         case UserNotificationAction.PlayerDeclined:
         case UserNotificationAction.LostSeat:
+        case UserNotificationAction.GameStartable:
+        case UserNotificationAction.StartedWithoutYou:
             return DASHBOARD_PATH
     }
 }

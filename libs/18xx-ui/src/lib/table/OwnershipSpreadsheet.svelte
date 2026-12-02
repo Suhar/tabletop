@@ -26,7 +26,6 @@
         sameOwner,
         playersWithBankruptLast,
         sharesOwned,
-        trainsOwnedBy,
         type Company,
         type Station,
         type Owner,
@@ -560,7 +559,7 @@
             ),
             cash: cashOwnedBy(session.gameState, { kind: 'company', companyId: company.id }),
             loans:
-                session.loans.rules && company.started && company.kind !== 'private'
+                session.loans.borrows(company.id) && company.started && company.kind !== 'private'
                     ? session.loans.loans(company.id)
                     : undefined,
             lastRun: companyLastRun(session.actions, session.gameState.actionCount, company.id),
@@ -931,7 +930,7 @@
 
 {#snippet companyTrains(companyId: string)}
     <span class="company-trains">
-        {#each trainsOwnedBy(session.gameState, { kind: 'company', companyId }) as train (train.id)}
+        {#each session.ownedTrains({ kind: 'company', companyId }) as train (train.id)}
             <TrainBadge
                 name={session.trainDepot.trainDefinition(train.definitionId).name}
                 color={trainColors[train.definitionId]}

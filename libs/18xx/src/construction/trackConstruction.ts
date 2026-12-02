@@ -255,6 +255,16 @@ export interface TrackRules {
      * ask any one of several players, as beside 1822's London (§5.10.7).
      */
     otherConsentPlayerIds?(state: ConstructionState, request: TrackRequest): readonly string[]
+    /**
+     * Whether this lay may run new track to a side of its hex on a political border; without
+     * this hook, never. 1880 Romania's pre-1919 border opens from phase B, and in phase A to the
+     * companies of private P2's owner (§VII.3.1).
+     */
+    crossesPoliticalBorder?(
+        state: ConstructionState,
+        request: TrackRequest,
+        edge: TileEdge
+    ): boolean
     borderCost?(
         state: ConstructionState,
         request: TrackRequest,
@@ -437,11 +447,13 @@ export class TrackConstruction {
             this.state.trackStep.companyId !== companyId
         )
             return { reason: 'It is not this company’s track step' }
-        const location = this.rules.map.definition.locations.find(
+        const known = this.rules.map.definition.locations.some(
             (location) => location.id === locationId
         )
         const definition = this.tileDefinition(definitionId)
-        if (!location || !definition) return { reason: 'Unknown map location or tile' }
+        if (!known || !definition) return { reason: 'Unknown map location or tile' }
+        if (!this.mapState.inPlay(locationId)) return { reason: 'The hex is not on this board' }
+        const location = this.mapState.location(locationId)
         if (!this.basicTileAllowed(locationId, definition))
             return { reason: 'The tile’s color, labels, or stops cannot replace this hex' }
         const allowance = this.rules.allowance(
@@ -455,13 +467,7 @@ export class TrackConstruction {
             this.rules.placementRestriction?.(request, previous) ??
             this.rules.restriction(this.state, request)
         if (restriction) return { reason: restriction }
-        const before = rotateTileFace(previous.face, previous.rotation)
-        const { face: after, trackStops } = replacingFace(
-            this.rules,
-            before,
-            rotateTileFace(definition.face, rotation)
-        )
-        const reconfiguring = this.reconfiguring(locationId, before, after)
+        const { before, after, trackStops } = this.replacedFaces(locationId, definition, rotation)
         if (
             !this.layMappings(locationId, before, after).some(
                 (mapping) =>
@@ -472,6 +478,12 @@ export class TrackConstruction {
             return { reason: 'Existing track and stops must be preserved' }
         const crossing = this.newTrackBorders(location, before, after)
         if ('reason' in crossing) return crossing
+        if (
+            crossing.political.some(
+                (edge) => !this.rules.crossesPoliticalBorder?.(this.state, request, edge)
+            )
+        )
+            return { reason: 'Track cannot cross the political border now' }
         const borderCost = crossing.borders.reduce(
             (sum, { edge, cost }) =>
                 sum + (this.rules.borderCost?.(this.state, request, edge, cost) ?? cost),
@@ -497,7 +509,7 @@ export class TrackConstruction {
         const migrated = this.migrateStations(
             request,
             after,
-            reconfiguring && !Object.keys(nodeMapping).length
+            this.setsStationsAside(locationId, before, after, nodeMapping)
         )
         if (!migrated) return { reason: 'The upgrade cannot preserve all station spaces' }
         const network = this.network(companyId).connections(locationId, after, migrated)
@@ -562,6 +574,28 @@ export class TrackConstruction {
             }
         }
     }
+    /**
+     * The stations a lay offered by ``futureLays`` would leave. Future lays do not judge
+     * whether the hex's stations fit, so stations a real lay could not keep are set aside.
+     */
+    futureStations(lay: FutureLay): StationState {
+        const definition = this.tileDefinition(lay.definitionId)
+        assertExists(definition, 'A future lay names a known tile')
+        const { before, after } = this.replacedFaces(lay.locationId, definition, lay.rotation)
+        const migrated = this.migrateStations(
+            lay,
+            after,
+            this.setsStationsAside(lay.locationId, before, after, lay.nodeMapping)
+        )
+        if (!migrated)
+            return stationsAfterReconfiguration(
+                this.state,
+                lay.locationId,
+                this.placedStationsOn(lay.locationId)
+            )
+        const { stations, stationReservations, hexReservations } = migrated
+        return { stations, stationReservations, ...(hexReservations ? { hexReservations } : {}) }
+    }
     stationsAfter(details: TrackLayDetails): StationState {
         return stationsAfterLay(this.state, details, this.rules)
     }
@@ -623,7 +657,7 @@ export class TrackConstruction {
         return !this.unrankedFutureLays(locationId).next().done
     }
     private *unrankedFutureLays(locationId: string): Generator<FutureLay> {
-        const location = this.rules.map.location(locationId)
+        const location = this.mapState.location(locationId)
         const tile = this.mapState.tile(locationId)
         const before = rotateTileFace(tile.face, tile.rotation)
         for (const definition of this.rules.tileSet.definitions) {
@@ -670,7 +704,7 @@ export class TrackConstruction {
     meetsTrack(locationId: string): boolean {
         if (this.placedFace(locationId).paths.length) return true
         return TileEdges.some((edge) => {
-            const neighbor = this.rules.map.neighbor(locationId, edge)
+            const neighbor = this.mapState.neighbor(locationId, edge)
             return (
                 !!neighbor && faceRunsToEdge(this.placedFace(neighbor.id), rotateTileEdge(edge, 3))
             )
@@ -703,20 +737,23 @@ export class TrackConstruction {
     /**
      * The borders the face's new track crosses, by edge, or why its track cannot leave the hex:
      * off the map, across an impassable border, or onto a fixed hex without track to meet it.
+     * New track to a political border is listed apart, since whether it may cross depends on
+     * the game (``TrackRules.crossesPoliticalBorder``), not on the hex.
      */
     private newTrackBorders(
         location: MapLocation,
         before: TileFace,
         after: TileFace
-    ): { reason: string } | { borders: BorderCrossing[] } {
+    ): { reason: string } | { borders: BorderCrossing[]; political: TileEdge[] } {
         const borders: BorderCrossing[] = []
+        const political: TileEdge[] = []
         const edges = new Set(
             after.paths.flatMap((path) =>
                 path.endpoints.flatMap((end) => (end.kind === 'edge' ? [end.edge] : []))
             )
         )
         for (const edge of edges) {
-            const neighbor = this.rules.map.neighbor(location.id, edge)
+            const neighbor = this.mapState.neighbor(location.id, edge)
             if (!neighbor) return { reason: 'Track cannot run off the map' }
             const opposite = rotateTileEdge(edge, 3)
             const crossed = [
@@ -727,13 +764,15 @@ export class TrackConstruction {
                 return { reason: 'Track cannot cross an impassable border' }
             if (!neighbor.buildable && !faceRunsToEdge(this.placedFace(neighbor.id), opposite))
                 return { reason: 'Track must meet the track in a fixed neighboring hex' }
-            if (!faceRunsToEdge(before, edge))
+            if (!faceRunsToEdge(before, edge)) {
                 borders.push({
                     edge,
                     cost: Math.max(0, ...crossed.map((border) => border.cost ?? 0))
                 })
+                if (crossed.some((border) => border.kind === 'political')) political.push(edge)
+            }
         }
-        return { borders }
+        return { borders, political }
     }
     hasFutureUpgrade(locationId: string): boolean {
         const tile = this.mapState.tile(locationId)
@@ -765,6 +804,35 @@ export class TrackConstruction {
     private reconfiguring(locationId: string, before: TileFace, after: TileFace): boolean {
         return !!this.rules.reconfigures?.(locationId, before, after) && keepsExits(before, after)
     }
+    private setsStationsAside(
+        locationId: string,
+        before: TileFace,
+        after: TileFace,
+        nodeMapping: TileNodeMapping
+    ): boolean {
+        return this.reconfiguring(locationId, before, after) && !Object.keys(nodeMapping).length
+    }
+    private replacedFaces(
+        locationId: string,
+        definition: TileDefinition,
+        rotation: TileRotation
+    ): { before: TileFace; after: TileFace; trackStops: TrackStop[] } {
+        const previous = this.mapState.tile(locationId)
+        const before = rotateTileFace(previous.face, previous.rotation)
+        const { face: after, trackStops } = replacingFace(
+            this.rules,
+            before,
+            rotateTileFace(definition.face, rotation)
+        )
+        return { before, after, trackStops }
+    }
+    private placedStationsOn(locationId: string): PlacedStation[] {
+        return this.state.stations.flatMap((station) =>
+            station.status === 'placed' && station.position.locationId === locationId
+                ? [station]
+                : []
+        )
+    }
     private replacesTile(locationId: string): boolean {
         return this.rules.colorOrder.indexOf(this.mapState.tile(locationId).face.color) > 0
     }
@@ -781,11 +849,12 @@ export class TrackConstruction {
         definition: TileDefinition,
         colors: readonly string[] = this.rules.availableColors(this.state)
     ): boolean {
-        const location = this.rules.map.location(locationId)
+        const location = this.mapState.location(locationId)
         const before = this.mapState.tile(locationId).face
         const after = definition.face
         if (
             !location.buildable ||
+            !this.mapState.inPlay(locationId) ||
             !colors.includes(after.color) ||
             !replacesColorAndStops(
                 this.rules,
@@ -805,7 +874,7 @@ export class TrackConstruction {
         )
     }
     private migrateStations(
-        request: TrackRequest,
+        request: Pick<TrackRequest, 'locationId' | 'definitionId' | 'nodeMapping'>,
         after: TileFace,
         reconfigured = false
     ):
@@ -813,10 +882,7 @@ export class TrackConstruction {
         | undefined {
         const { locationId, nodeMapping: mapping } = request
         if (reconfigured) {
-            const displaced = this.state.stations.filter(
-                (station) =>
-                    station.status === 'placed' && station.position.locationId === locationId
-            )
+            const displaced = this.placedStationsOn(locationId)
             return {
                 ...stationsAfterReconfiguration(this.state, locationId, displaced),
                 moved: [],
@@ -827,11 +893,7 @@ export class TrackConstruction {
         const before = this.mapState.tile(locationId).face
         const occupied = new Map<string, Set<number>>()
         const seated = new Map<string, PlacedStation>()
-        const here = this.state.stations.flatMap((station) =>
-            station.status === 'placed' && station.position.locationId === locationId
-                ? [station]
-                : []
-        )
+        const here = this.placedStationsOn(locationId)
         const cityAfter = (station: PlacedStation) => {
             const nodeId = mapping[station.position.nodeId]
             const node = after.nodes.find((entry) => entry.id === nodeId)

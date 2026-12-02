@@ -15,6 +15,9 @@
         gamePaceOf,
         lastMoveAt,
         ownerMayDeleteGame,
+        ownerMayStartEarly,
+        joinedSeats,
+        playerCountsText,
         stalledGameEndsAt
     } from '@tabletop/common'
     import { awaitedFromUserNonHotseat, type UserAwaited } from '$lib/utils/dashboardGames'
@@ -38,7 +41,8 @@
     import DeleteModal from './DeleteModal.svelte'
     import GameProgressBar from './GameProgressBar.svelte'
     import CopyGameLinkButton from './CopyGameLinkButton.svelte'
-    import { GameEditForm, getAppContext } from '@tabletop/frontend-components'
+    import { GameEditForm } from '@tabletop/frontend-components'
+    import { getAppContext } from '$lib/stores/appContext.svelte'
     import { m } from '$lib/paraglide/messages'
     import { getLocale } from '$lib/paraglide/runtime'
     import RichMessage from './RichMessage.svelte'
@@ -78,6 +82,7 @@
 
     let { libraryService, authorizationService, gameService } = getAppContext()
     let titlesById = $derived(libraryService.titlesById)
+    let title = $derived.by(() => titlesById[game.typeId])
     let loading = $derived(libraryService.loading)
 
     let editing = $state(false)
@@ -123,9 +128,15 @@
 
     let canEdit = $derived(!game.tournament && !loading && isOwnedByMe && !game.parentId && isOpen)
 
-    let canStart = $derived(
-        !game.tournament && isOwnedByMe && game.status === GameStatus.WaitingToStart
+    let startsEarly = $derived(
+        title !== undefined && ownerMayStartEarly(game, title.info.metadata.minPlayers)
     )
+    let canStart = $derived(
+        !game.tournament &&
+            isOwnedByMe &&
+            (game.status === GameStatus.WaitingToStart || startsEarly)
+    )
+    let confirmEarlyStart = $state(false)
     let canPlay = $derived(isMine && game.status === GameStatus.Started)
     let canWatch = $derived(!isMine && game.status === GameStatus.Started)
     let canRevisit = $derived(game.status === GameStatus.Finished)
@@ -174,6 +185,12 @@
     let hostName = $derived(pacedOpen ? ownerName(game) : undefined)
     let activePlayer = $derived(activePlayerText(game, sessionUser?.id))
     let paceWarning = $derived(pacedStarted ? lastMovePaceWarning(game, currentTime) : undefined)
+    let hostTimeDifference = $derived(
+        gameService.timeOffsets.hostDifferenceText(game, sessionUser?.id, currentTime)
+    )
+    let activePlayerLocalTime = $derived(
+        gameService.timeOffsets.awaitedLocalTimeText(game, sessionUser?.id, currentTime)
+    )
 
     let openSeats = $derived(
         game.players.reduce((acc, player) => acc + (player.status === PlayerStatus.Open ? 1 : 0), 0)
@@ -232,8 +249,14 @@
         ondecline?.(game)
     }
 
-    async function startGame(event: Event) {
+    function startGame(event: Event) {
         event.stopPropagation()
+        if (startsEarly) confirmEarlyStart = true
+        else void beginGame()
+    }
+
+    async function beginGame() {
+        confirmEarlyStart = false
         game = await gameService.startGame(game)
         await goto(`/game/${game.id}`)
         onstart?.(game)
@@ -336,7 +359,6 @@
         }
     }
 
-    let title = $derived.by(() => titlesById[game.typeId])
     let finalScores = $derived(recordedFinalScores(game, title?.info.metadata))
     let bgStatsUrl = $derived(bgStatsPlayUrl(game, title?.info.metadata, sessionUser))
     let displayableConfigs = $derived(
@@ -364,6 +386,11 @@
 {/snippet}
 
 {#snippet hostNameText(name: string)}<span class="text-gray-300">{name}</span>{/snippet}
+{#snippet tournamentLink()}<a
+        class="text-gray-500 underline decoration-gray-400/50 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+        href={`/tournaments/${game.tournament?.tournamentId}`}
+        onclick={(event) => event.stopPropagation()}>{m.games_card_tournament()}</a
+    >{/snippet}
 
 {#snippet lineBreak()}<br />{/snippet}
 
@@ -400,24 +427,26 @@
                                 {game.name}
                             </h1>
                             {#if pacedStarted}
-                                <div class="mt-0.5 text-xs text-gray-400">{gamePace.line()}</div>
-                            {:else if hostName}
-                                <div
-                                    class="mt-0.5 max-w-full truncate text-xs text-gray-400"
-                                    title={hostName}
-                                >
-                                    <RichMessage
-                                        parts={m.games_card_hosted_by.parts({ name: hostName })}
-                                        markup={{ host: hostNameText }}
-                                    />
+                                <div class="mt-0.5 max-w-full truncate text-xs text-gray-400">
+                                    {gamePace.line()}{#if game.tournament}{' · '}{@render tournamentLink()}{/if}
                                 </div>
+                            {:else if hostName}
+                                <div class="mt-0.5 flex max-w-full min-w-0 text-xs text-gray-400">
+                                    <span class="truncate" title={hostName}
+                                        ><RichMessage
+                                            parts={m.games_card_hosted_by.parts({ name: hostName })}
+                                            markup={{ host: hostNameText }}
+                                        /></span
+                                    >{#if hostTimeDifference}<span class="shrink-0 whitespace-pre"
+                                            >{' · '}{hostTimeDifference}</span
+                                        >{/if}{#if game.tournament}<span
+                                            class="shrink-0 whitespace-pre"
+                                            >{' · '}{@render tournamentLink()}</span
+                                        >{/if}
+                                </div>
+                            {:else if game.tournament}
+                                <div class="mt-1 text-xs">{@render tournamentLink()}</div>
                             {/if}
-                            {#if game.tournament}<a
-                                    class="mt-1 text-xs text-gray-500 underline decoration-gray-400/50 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
-                                    href={`/tournaments/${game.tournament.tournamentId}`}
-                                    onclick={(event) => event.stopPropagation()}
-                                    >{m.games_card_tournament()}</a
-                                >{/if}
                         </div>
                         <div class="ms-2 flex shrink-0 items-center gap-1">
                             <CopyGameLinkButton {game} />
@@ -498,11 +527,13 @@
                                 >
                                     {m.games_card_active_player()}
                                 </div>
-                                <div
-                                    class="max-w-full truncate text-xs text-orange-400"
-                                    title={activePlayer}
-                                >
-                                    {activePlayer}
+                                <div class="flex max-w-full min-w-0 text-xs">
+                                    <span class="truncate text-orange-400" title={activePlayer}
+                                        >{activePlayer}</span
+                                    >{#if activePlayerLocalTime}<span
+                                            class="shrink-0 whitespace-pre text-gray-400"
+                                            >{' · '}{activePlayerLocalTime}</span
+                                        >{/if}
                                 </div>
                             </div>
                         {:else if game.status === GameStatus.Finished}
@@ -527,7 +558,14 @@
                                         (loading ? '' : m.games_card_unknown_game())}
                                 </div>
                                 <div class="text-xs text-gray-400">
-                                    {m.games_card_seat_count({ count: totalSeats })}
+                                    {game.playerCounts
+                                        ? m.games_card_player_counts({
+                                              counts: playerCountsText(
+                                                  game.playerCounts,
+                                                  getLocale()
+                                              )
+                                          })
+                                        : m.games_card_seat_count({ count: totalSeats })}
                                 </div>
                             </div>
                         {/if}
@@ -862,6 +900,28 @@
 >
 {#if confirmDelete}
     <DeleteModal bind:open={confirmDelete} oncancel={onDeleteCancel} onconfirm={onDeleteConfirm} />
+{/if}
+
+{#if confirmEarlyStart}
+    <Modal
+        bind:open={confirmEarlyStart}
+        size="xs"
+        outsideclose
+        onclick={(e) => e.stopPropagation()}
+    >
+        <p class="font-medium text-gray-200">
+            {m.games_card_start_early_question({ joined: joinedSeats(game), seats: totalSeats })}
+        </p>
+        <p class="mt-2 text-sm text-gray-400">{m.games_card_start_early_detail()}</p>
+        <div class="mt-4 flex justify-end gap-2">
+            <Button size="sm" color="light" onclick={() => (confirmEarlyStart = false)}
+                >{m.cancel()}</Button
+            >
+            <Button size="sm" color="primary" onclick={beginGame}
+                >{m.games_card_start_game()}</Button
+            >
+        </div>
+    </Modal>
 {/if}
 
 {#if editing}
