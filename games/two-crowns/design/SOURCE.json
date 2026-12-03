@@ -1,12 +1,12 @@
 {
     "repo": "Suhar/two-crowns-1874",
-    "version": "0.16.0",
-    "commit": "b0c3b80e5a5e7f555eff33be98856263cc4770d0",
-    "committedAt": "2026-11-22T19:53:32Z",
+    "version": "0.16.2",
+    "commit": "a753a5b741c58dac4898ea36e3a28faee888cd68",
+    "committedAt": "2026-12-03T16:43:11Z",
     "dirty": false,
     "files": {
         "1874design.md": "17b5fad6c898",
-        "TwoCrowns1874.json": "edaed8ac06b4",
+        "TwoCrowns1874.json": "af2608d97de0",
         "1874rules.md": "a5a31cfcd785",
         "cards/BD.png": "7953f3b46238",
         "cards/G.png": "679875e7706f",
