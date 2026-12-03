@@ -6,6 +6,8 @@
     const libraryUrl = $derived(authorizationService.getSessionUser() ? '/library' : '/#games')
 </script>
 
+{#snippet wordmark()}<Wordmark />{/snippet}
+
 <svelte:head>
     <title>About — SuharTabletop</title>
     <meta

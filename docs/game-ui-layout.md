@@ -6,6 +6,8 @@ The default table layout for a Game Client. Start every new game UI from it. A t
 
 `DefaultTableLayout` splits the table into a left **sidebar** (`sideContent`) and a right **game column** (`gameContent`).
 
+A title may add an **end column** after the game column (`endContent`, shown while `showEndSidebar`), the same width as the sidebar. The 18xx table uses it on phones for a Right pane that `TabWorkspace` mounts there through `endPane`.
+
 ### Sidebar
 
 Top to bottom:
@@ -61,7 +63,7 @@ When a board selection needs a follow-up choice as part of a [staged selection](
 
 ### Full screen
 
-Set `expandable` on the `ScalingWrapper` that holds the primary board or map. Full screen exists so players see more of the board at a larger size; the `F` key and the expand control toggle it, and `allowFullscreenShortcut` can gate the key.
+Set `expandable` on the `ScalingWrapper` that holds the primary board or map. Full screen exists so players see more of the board at a larger size; the `F` key and the expand control toggle it, and `allowFullscreenShortcut` can gate the key. On touch screens a double tap on the board toggles it too, unless the tap lands on something the player can press: a button, link or form control, an element with a control role such as `role="button"` that is not disabled or `aria-disabled`, or one whose computed cursor is `pointer`. Mark every tappable board element one of those ways, or a quick double tap on it will also enter or leave full screen.
 
 Full screen is a modal dialog, so everything outside the wrapper sits behind it and cannot be clicked. Leaving the action panel out is a fine default. To keep play going in full screen, render the action area inside the wrapper's `toolbar` snippet only while the dialog is modal, as `games/magna-grecia-ui/src/lib/components/GameTable.svelte` does with its `watchExpansion` attachment.
 
@@ -77,7 +79,7 @@ Full screen is a modal dialog, so everything outside the wrapper sits behind it 
 
 A large share of players play on phones with very small screens. Treat every region as a phone design too, and check each change at a phone-sized viewport before calling it done. The right answer differs by title, so this section names where the work lands rather than a recipe.
 
-Below the `sm` breakpoint, `DefaultTableLayout` moves the history controls above the table, lays the sidebar and game column side by side wider than the screen, and opens scrolled to the game column (`scrollToRight`); players swipe sideways to reach the sidebar.
+Below the `sm` breakpoint, `DefaultTableLayout` moves the history controls above the table, lays the sidebar, game column and any end column side by side wider than the screen, and opens scrolled to the game column; players swipe sideways to reach the side columns. The `phoneColumns` option tunes this (the 18xx table sets all of it). Each side column leaves the game column `sidePeekVw` less of the screen (10vw by default; 18xx uses 5vw), so the side columns peek in at its edges. Side columns are 320px wide unless `sideWidth` gives another CSS width (18xx uses 90dvw). The table opens with the game column centred between a sidebar and an end column, against the end of the row beside a sidebar alone, or at the start beside an end column alone. With `paged` each column is a page: one swipe moves one column, from a side column to the game column and never past it. CSS snapping pages native swipes; swipes the board or an inner scroller carries on to the table go through `pageSideways` (`utils/sidewaysPages.ts`), which turns them at most one page and glides onto it.
 
 The **turn header** and **action area** need the most attention. Both sit in the `shrink-0` container, so every pixel of height they take comes out of the board. Compact the header on small screens (`games/magna-grecia-ui` shrinks its height and text under `max-sm:`). Keep the action area to the decision at hand: short prompts, button rows that wrap, targets large enough to tap, and secondary detail collapsed or moved elsewhere. Size these regions to fit the column width so they never force sideways scrolling inside the game column.
 

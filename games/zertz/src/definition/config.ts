@@ -1,5 +1,6 @@
 import * as Type from 'typebox'
 import {
+    assertExists,
     BaseConfigurator,
     ConfigOptionType,
     type GameConfig,
@@ -11,6 +12,18 @@ export enum ZertzSetup {
     Standard = 'Standard',
     Blitz = 'Blitz',
     Tournament = 'Tournament'
+}
+
+export enum FirstPlayer {
+    Random = 'Random',
+    Creator = 'Creator',
+    Opponent = 'Opponent'
+}
+
+export enum AutoJumpRule {
+    Optional = 'Optional',
+    Forced = 'Forced',
+    Off = 'Off'
 }
 
 export enum BoardLayout {
@@ -64,7 +77,9 @@ export const SETUP_RULES: Record<ZertzSetup, SetupRules> = {
 export type ZertzGameConfig = Type.Static<typeof ZertzGameConfig>
 export const ZertzGameConfig = Type.Object({
     setup: Type.Optional(Type.Enum(ZertzSetup)),
-    autoJump: Type.Optional(Type.Boolean())
+    // Games created before the rule was a list hold true (forced) or false (optional).
+    autoJump: Type.Optional(Type.Union([Type.Enum(AutoJumpRule), Type.Boolean()])),
+    firstPlayer: Type.Optional(Type.Enum(FirstPlayer))
 })
 
 const standardDescription =
@@ -72,6 +87,12 @@ const standardDescription =
 const blitzDescription =
     '37 rings and 5 white, 7 grey and 9 black marbles. Win with 3 white, 4 grey, 5 black or 2 of each.'
 const tournamentDescription = '48 rings, with the standard marbles and win.'
+
+const optionalAutoJumpDescription =
+    'Each player can turn auto-jump on in the game with the 🤖↷● chip beside A1, so their jumps with only one choice are made at once.'
+const forcedAutoJumpDescription =
+    'Jumps with only one choice are made at once for both players, who cannot turn it off.'
+const offAutoJumpDescription = 'Every jump is made by hand. The players have no auto-jump chip.'
 
 export const ZertzGameConfigOptions: GameConfigOptions = [
     {
@@ -97,25 +118,81 @@ export const ZertzGameConfigOptions: GameConfigOptions = [
         alwaysShow: true
     },
     {
+        id: 'firstPlayer',
+        type: ConfigOptionType.List,
+        name: 'First player',
+        description: 'Who makes the first move.',
+        default: FirstPlayer.Random,
+        options: [
+            {
+                name: 'Random',
+                value: FirstPlayer.Random,
+                description: 'The first player is drawn by lot.'
+            },
+            {
+                name: 'Game creator',
+                value: FirstPlayer.Creator,
+                description: 'The player who created the game goes first.'
+            },
+            {
+                name: 'Opponent',
+                value: FirstPlayer.Opponent,
+                description: "The creator's opponent goes first."
+            }
+        ],
+        alwaysShow: true
+    },
+    {
         id: 'autoJump',
-        type: ConfigOptionType.Boolean,
-        name: 'Auto-jump for both players',
-        description:
-            // Names the board chip by its glyph, so a player can find it in the game.
-            'Jumps with only one choice are made at once for both players. Otherwise each player can turn it on in the game with the 🤖↷● chip beside A1.',
-        default: false
+        type: ConfigOptionType.List,
+        name: 'Auto-jump',
+        // Older site forms show only this, so it describes every choice. It names the board chip
+        // by its glyph, so a player can find it in the game.
+        description: `Optional: ${optionalAutoJumpDescription} Forced: ${forcedAutoJumpDescription} Off: ${offAutoJumpDescription}`,
+        default: AutoJumpRule.Optional,
+        options: [
+            {
+                name: 'Optional',
+                value: AutoJumpRule.Optional,
+                description: optionalAutoJumpDescription
+            },
+            {
+                name: 'Forced',
+                value: AutoJumpRule.Forced,
+                description: forcedAutoJumpDescription
+            },
+            { name: 'Off', value: AutoJumpRule.Off, description: offAutoJumpDescription }
+        ]
     }
 ]
+
+// Shows a game created while auto-jump was a toggle by the rule it plays.
+export function normalizeZertzConfig(config: GameConfig): GameConfig {
+    if (typeof config.autoJump !== 'boolean') return config
+    return { ...config, autoJump: autoJumpRuleFromConfig(config) }
+}
 
 export class ZertzConfigurator extends BaseConfigurator {
     schema = ZertzGameConfig
     options = ZertzGameConfigOptions
+    normalizeConfig = normalizeZertzConfig
 }
 
 export function setupFromConfig(config: GameConfig): ZertzSetup {
     return Object.values(ZertzSetup).find((setup) => setup === config.setup) ?? ZertzSetup.Standard
 }
 
-export function autoJumpFromConfig(config: GameConfig): boolean {
-    return config.autoJump === true
+export function autoJumpRuleFromConfig(config: GameConfig): AutoJumpRule {
+    if (config.autoJump === undefined || config.autoJump === false) return AutoJumpRule.Optional
+    if (config.autoJump === true) return AutoJumpRule.Forced
+    const rule = Object.values(AutoJumpRule).find((known) => known === config.autoJump)
+    assertExists(rule, `Unknown auto-jump rule ${String(config.autoJump)}`)
+    return rule
+}
+
+export function firstPlayerFromConfig(config: GameConfig): FirstPlayer {
+    if (config.firstPlayer === undefined) return FirstPlayer.Random
+    const choice = Object.values(FirstPlayer).find((known) => known === config.firstPlayer)
+    assertExists(choice, `Unknown choice of first player ${String(config.firstPlayer)}`)
+    return choice
 }

@@ -1,30 +1,30 @@
 <script lang="ts">
-    import { assert } from '@tabletop/common'
-    import { actingOperatingCompany } from '@tabletop/18xx'
+    import type { Snippet } from 'svelte'
+    import { assert, assertExists } from '@tabletop/common'
     import { currentRoundHeading } from './roundHeading.js'
+    import { turnCompanyId } from './turnCompany.js'
     import { isHistoryBookkeeping } from './historyNavigation.js'
     import type { EighteenXXSessionView } from '../session/eighteenXXSession.svelte.js'
     import CompanyToken from '../tokens/CompanyToken.svelte'
-    import type { Snippet } from 'svelte'
     import RestartTurnConfirm from './RestartTurnConfirm.svelte'
+    import LayoutHint from './LayoutHint.svelte'
+    import DisplaySettings from './DisplaySettings.svelte'
+    import { PhoneLayoutQuery } from './displayChoices.js'
+    import { MediaQuery } from 'svelte/reactivity'
     let {
         session,
         bordered = true,
         centered = false,
         attention = false,
-        artworkAvailable = false,
-        publishedArtwork = false,
-        onToggleArtwork,
+        layoutSettings,
         actions
     }: {
-        artworkAvailable?: boolean
-        publishedArtwork?: boolean
-        onToggleArtwork?: () => void
-        /** The title's own buttons, after Undo, such as a rules button. */
-        actions?: Snippet
         bordered?: boolean
         centered?: boolean
         attention?: boolean
+        layoutSettings?: Snippet
+        /** The title's own buttons, after Undo, such as a rules button. */
+        actions?: Snippet
         session: EighteenXXSessionView
     } = $props()
     let compact = $state(false)
@@ -67,23 +67,54 @@
             (gameState.selectionAuction && !gameState.selectionAuction.completed)
         )
     )
-    const companyId = $derived(
-        actingOperatingCompany(gameState) ??
-            gameState.operatingSet?.companyOrder.find(
-                (id) => !gameState.operatingSet?.completedCompanyIds.includes(id)
-            )
-    )
-    const company = $derived(gameState.companies.find((company) => company.id === companyId))
     const restart = $derived(session.turnRestart)
-    const restartId = $props.id()
+    const headerId = $props.id()
+    const restartId = `${headerId}-restart`
     let restartButton: HTMLButtonElement | undefined = $state()
     let restartOpen = $state(false)
-    const turnPlayerIds = $derived.by(() => {
-        if (!session.isViewingHistory) return gameState.activePlayerIds
-        const actorId = session.actions
-            .slice(0, gameState.actionCount)
-            .findLast((action) => !isHistoryBookkeeping(action))?.playerId
-        return actorId ? [actorId] : gameState.activePlayerIds
+    let displayButton: HTMLButtonElement | undefined = $state()
+    let displayOpen = $state(false)
+    let displayModalOpen = $state(false)
+    const phone = new MediaQuery(PhoneLayoutQuery)
+    // Shown only where having seen it can be kept.
+    const layoutHintShown = $derived(
+        !!layoutSettings &&
+            session.preferences.ready &&
+            !session.preferences.unavailable &&
+            !!session.preferences.storageKey('family') &&
+            !session.preferences.values.layoutHintSeen
+    )
+    function dismissLayoutHint() {
+        if (layoutHintShown) session.preferences.set({ layoutHintSeen: true }, 'family')
+    }
+    function leaveLayoutHint() {
+        displayButton?.focus({ preventScroll: true })
+        dismissLayoutHint()
+    }
+    function showLayouts() {
+        leaveLayoutHint()
+        displayButton?.click()
+    }
+    const viewedAction = $derived(
+        session.isViewingHistory
+            ? session.actions
+                  .slice(0, gameState.actionCount)
+                  .findLast((action) => !isHistoryBookkeeping(action))
+            : undefined
+    )
+    const turnPlayerIds = $derived(
+        viewedAction?.playerId ? [viewedAction.playerId] : gameState.activePlayerIds
+    )
+    const companyId = $derived(turnCompanyId(gameState, session.presentation, viewedAction))
+    const company = $derived(gameState.companies.find((company) => company.id === companyId))
+    const companyToken = $derived.by(() => {
+        if (!company) return undefined
+        const token =
+            company.kind === 'private'
+                ? session.privateCompanyTokens[company.id]
+                : session.mapView.stations[company.id]
+        assertExists(token, `The turn header requires a token for ${company.id}`)
+        return token
     })
 </script>
 
@@ -92,7 +123,7 @@
         <span class="player-name"
             ><span
                 class="player-color"
-                style:background={session.colors.getPlayerBgColorValue(playerId)}
+                style:background={session.playerColorValue(playerId)}
                 aria-hidden="true"
             ></span>{session.getPlayerName(playerId)}</span
         >
@@ -130,12 +161,12 @@
                     >{/if}
             {/if}
         </strong>
-        {#if company && gameState.stockRound.completed && !gameState.result}<span
+        {#if company && companyToken && gameState.stockRound.completed && !gameState.result}<span
                 class="separator"
                 aria-hidden="true">/</span
             ><span class="company" title={session.companyName(company.id)}
-                ><CompanyToken appearance={session.mapView.stations[company.id]} size={22} /><span
-                    class="max-sm:hidden">{session.companyName(company.id)}</span
+                ><CompanyToken appearance={companyToken} size={22} /><span class="max-sm:hidden"
+                    >{session.companyName(company.id)}</span
                 ><span class="sm:hidden">{session.companyInitials(company.id)}</span></span
             >{/if}
         {#if centered && turnPlayerIds.length}<span class="separator" aria-hidden="true">/</span
@@ -173,13 +204,17 @@
                 ><span class="restart-label">Restart turn</span></button
             >
         {/if}
-        {#if artworkAvailable}
+        <div class="display-control" class:pointed-at={layoutHintShown}>
             <button
-                class="artwork-toggle"
-                aria-label={publishedArtwork ? 'Use generic presentation' : 'Use published artwork'}
-                title={publishedArtwork ? 'Use generic presentation' : 'Use published artwork'}
-                aria-pressed={publishedArtwork}
-                onclick={onToggleArtwork}
+                class="display-toggle"
+                bind:this={displayButton}
+                popovertarget={phone.current ? undefined : `${headerId}-display`}
+                onclick={phone.current ? () => (displayModalOpen = true) : dismissLayoutHint}
+                aria-haspopup="dialog"
+                aria-expanded={displayOpen || displayModalOpen}
+                aria-controls={phone.current ? undefined : `${headerId}-display`}
+                aria-label="Display"
+                title="Display"
             >
                 <svg
                     width="18"
@@ -191,16 +226,27 @@
                     stroke-linecap="round"
                     stroke-linejoin="round"
                     aria-hidden="true"
+                    ><path
+                        d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"
+                    ></path><circle cx="12" cy="12" r="3"></circle></svg
                 >
-                    <rect x="3" y="3" width="18" height="18" rx="2"></rect>
-                    <circle cx="8" cy="8" r="1.5"></circle>
-                    <path d="m3 17 5-5 4 4 4-6 5 7"></path>
-                </svg>
             </button>
-        {/if}
+            {#if layoutHintShown}<LayoutHint
+                    onShow={showLayouts}
+                    onDismiss={leaveLayoutHint}
+                />{/if}
+        </div>
         {#if actions}{@render actions()}{/if}
     </div>
 </header>
+<DisplaySettings
+    {session}
+    id="{headerId}-display"
+    anchor={displayButton}
+    layout={layoutSettings}
+    bind:open={displayOpen}
+    bind:modalOpen={displayModalOpen}
+/>
 {#if restart}
     <RestartTurnConfirm
         {session}
@@ -216,7 +262,7 @@
         min-height: 44px;
         flex-shrink: 0;
         box-sizing: border-box;
-        border-bottom: 1px solid var(--rail-border, #b8a995);
+        border-bottom: 1px solid var(--rail-pane-border, var(--rail-border, #b8a995));
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -373,8 +419,13 @@
             display: none;
         }
     }
-    .artwork-toggle {
+    .display-control {
+        position: relative;
+        display: flex;
+        flex-shrink: 0;
         margin-left: -8px;
+    }
+    .display-toggle {
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -384,7 +435,11 @@
         padding: 6px;
         color: var(--rail-muted, #786550);
     }
-    .artwork-toggle[aria-pressed='true'] {
+    .pointed-at > .display-toggle {
+        outline: 2px solid var(--rail-focus, #9e7752);
+        outline-offset: -2px;
+    }
+    .display-toggle[aria-expanded='true'] {
         background: var(--rail-hover, #69554016);
         color: var(--rail-text, #443c34);
     }

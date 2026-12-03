@@ -27,9 +27,9 @@
         )
     )
     function describe(action: GameAction) {
-        return describeLastAction(session, action, describeAction, (id) =>
-            session.historyCompanyName(id)
-        )
+        return describeLastAction(session, action, describeAction, {
+            companyName: (id) => session.historyCompanyName(id)
+        })
     }
     const lines = $derived(
         session.gameState.machineState === 'StockRound'
@@ -75,7 +75,7 @@
 
 {#snippet dot(playerId: string)}<span
         class="player-dot"
-        style:background={session.colors.getPlayerBgColorValue(playerId)}
+        style:background={session.playerColorValue(playerId)}
     ></span>{/snippet}
 
 {#if lines.length}

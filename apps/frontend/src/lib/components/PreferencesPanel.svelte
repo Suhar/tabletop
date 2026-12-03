@@ -1,12 +1,22 @@
 <script lang="ts">
     import { Helper, Toggle } from 'flowbite-svelte'
-    import type { Color } from '@tabletop/common'
+    import { sharesTimeDifference, type Color } from '@tabletop/common'
     import { ColorblindColorizer, DefaultColorizer } from '@tabletop/frontend-components'
     import { getAppContext } from '$lib/stores/appContext.svelte'
     import PreferredColorOrder from '$lib/components/PreferredColorOrder.svelte'
+    import { m } from '$lib/paraglide/messages'
+    import { timeDifferenceStartsAt } from '$lib/utils/timeDifferenceStart'
+    import { timeDifferenceStartDateText } from '@tabletop/common'
+    import { getLocale } from '$lib/paraglide/runtime'
 
     const { userPreferencesEditor: editor } = getAppContext()
     const preferences = $derived(editor.values)
+
+    const timeDifferenceStartText = timeDifferenceStartsAt
+        ? timeDifferenceStartsAt > new Date()
+            ? `From ${timeDifferenceStartDateText(timeDifferenceStartsAt, getLocale())}, other players will see`
+            : 'Other players see'
+        : undefined
 
     const colorblindColorizer = new ColorblindColorizer()
     const defaultColorizer = new DefaultColorizer()
@@ -18,24 +28,24 @@
     }
 </script>
 
-<div class="flex flex-col space-y-6">
+<div class="flex flex-col space-y-6 outline-none" tabindex="-1" data-autofocus>
     <Toggle
         checked={preferences.preventWebNotificationPrompt}
         onchange={(event) =>
             editor.update({ preventWebNotificationPrompt: event.currentTarget.checked })}
-        >Prevent Web Notifications Prompt</Toggle
+        >{m.preferences_prevent_web_notification_prompt()}</Toggle
     >
     <Toggle
         checked={preferences.colorBlindPalette ?? false}
         onchange={(event) => editor.update({ colorBlindPalette: event.currentTarget.checked })}
-        >Colorblind Friendly Palette</Toggle
+        >{m.preferences_colorblind_palette()}</Toggle
     >
     <div>
         <Toggle
             checked={preferences.preferredColorsEnabled}
             onchange={(event) =>
                 editor.update({ preferredColorsEnabled: event.currentTarget.checked })}
-            >Preferred Player Colors</Toggle
+            >{m.preferences_preferred_player_colors()}</Toggle
         >
 
         {#if preferences.preferredColorsEnabled}
@@ -48,15 +58,28 @@
             </div>
         {/if}
     </div>
+    {#if timeDifferenceStartText}
+        <div>
+            <Toggle
+                checked={sharesTimeDifference(preferences)}
+                onchange={(event) =>
+                    editor.update({ shareTimeDifference: event.currentTarget.checked })}
+                >Show my time difference to other players</Toggle
+            >
+            <Helper class="mt-2" color="gray">
+                {timeDifferenceStartText} how many hours ahead of or behind them you are, next to your
+                games. Never your time zone or location.
+            </Helper>
+        </div>
+    {/if}
     <div>
         <Toggle
             checked={preferences.bgStatsEnabled ?? false}
             onchange={(event) => editor.update({ bgStatsEnabled: event.currentTarget.checked })}
-            >Log plays to BG Stats</Toggle
+            >{m.preferences_bg_stats()}</Toggle
         >
         <Helper class="mt-2" color="gray">
-            Show a link on your completed online games to import the game, players, scores, and
-            winners into the BG Stats app. You confirm each import in BG Stats.
+            {m.preferences_bg_stats_help()}
         </Helper>
     </div>
 </div>

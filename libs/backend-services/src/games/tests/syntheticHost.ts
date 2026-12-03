@@ -25,8 +25,12 @@ import { RedisCacheService } from '../../cache/cacheService.js'
 import { UserService } from '../../users/userService.js'
 import { TokenService } from '../../tokens/tokenService.js'
 import { UpdateValidationResult } from '../../persistence/stores/validator.js'
+import { scanUndoActionPrefix } from '../../persistence/stores/undoActionWindow.js'
 import type { TaskService } from '../../tasks/taskService.js'
 import type { NotificationService } from '../../notifications/notificationService.js'
+import { noGameFollows } from './noGameFollows.js'
+import { TurnReminderTask } from '../turnReminders.js'
+import * as Value from 'typebox/value'
 
 export function syntheticUser(id: string): User {
     return { id, status: UserStatus.Active, roles: [Role.User], externalIds: [] }
@@ -88,10 +92,15 @@ export function createSyntheticHost({ activeSeats = 1, playerIds = ['p1', 'p2', 
             undoWindow: async (actionId) => {
                 const target = actions.find((action) => action.id === actionId)
                 if (!target || target.index === undefined) return undefined
+                const { startIndex } = scanUndoActionPrefix({
+                    targetAction: target,
+                    precedingActions: actions.slice(0, target.index).toReversed(),
+                    startIndex: target.index
+                })
                 return {
                     targetAction: structuredClone(target),
-                    startIndex: target.index,
-                    actions: structuredClone(actions.slice(target.index))
+                    startIndex,
+                    actions: structuredClone(actions.slice(startIndex))
                 }
             }
         })
@@ -197,7 +206,8 @@ export function createSyntheticHost({ activeSeats = 1, playerIds = ['p1', 'p2', 
         tasks,
         notifications,
         RedisCacheService.prototype,
-        { [Definition.info.id]: Definition }
+        { [Definition.info.id]: Definition },
+        noGameFollows
     )
     const step = (id: string, playerId: string): Step => ({
         id,
@@ -277,6 +287,27 @@ export function createSyntheticHost({ activeSeats = 1, playerIds = ['p1', 'p2', 
         apply,
         undo,
         summary,
+        actions: () => actions,
         state: () => state
     }
+}
+
+/** Gives every Player an account and records the turn reminders the host schedules. */
+export function recordTurnReminders(host: Pick<ReturnType<typeof createSyntheticHost>, 'tasks'>) {
+    const cached = new Map<string, unknown>()
+    vi.spyOn(UserService.prototype, 'getUser').mockImplementation(async (id) => syntheticUser(id))
+    vi.spyOn(RedisCacheService.prototype, 'set').mockImplementation(async (key, value) => {
+        cached.set(key, value)
+    })
+    vi.mocked(host.tasks.createPushTask).mockResolvedValue()
+    const reminders = () =>
+        vi
+            .mocked(host.tasks.createPushTask)
+            .mock.calls.map(([{ payload }]) => payload)
+            .filter((payload) => Value.Check(TurnReminderTask, payload))
+    const reminderTimings = () =>
+        reminders().map(({ userId, reminderIndex, delay }) => ({ userId, reminderIndex, delay }))
+    const chainFor = (userId: string) => cached.get(`turn-notification-${userId}-standing`)
+    const forgetReminders = () => vi.mocked(host.tasks.createPushTask).mockClear()
+    return { reminders, reminderTimings, chainFor, forgetReminders }
 }

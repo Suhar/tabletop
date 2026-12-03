@@ -18,7 +18,7 @@
         Alert,
         DropdownGroup
     } from 'flowbite-svelte'
-    import { afterNavigate, goto, onNavigate } from '$app/navigation'
+    import { afterNavigate, goto, onNavigate, replaceState } from '$app/navigation'
     import LoginPanel, { loginViewTitles, type LoginView } from '$lib/components/LoginPanel.svelte'
     import AuthModal from '$lib/components/AuthModal.svelte'
     import BugReportModal from '$lib/components/BugReportModal.svelte'
@@ -39,8 +39,8 @@
     import { fromStore } from 'svelte/store'
     import {
         UserStatus,
-        GameVisibility,
-        getTitleVisibility,
+        getTitleMaturity,
+        TitleMaturity,
         findPlayerForUserId,
         canApproveSignUps
     } from '@tabletop/common'
@@ -51,8 +51,18 @@
         attachGlobalCssVarFromRect
     } from '@tabletop/frontend-components'
     import { toast } from 'svelte-sonner'
+    import { followFailureMessage } from '$lib/services/followedGames.svelte'
     import { onceMounted } from '$lib/components/RunOnceMounted.svelte'
-    import { BellSolid, DownloadOutline, RefreshOutline } from 'flowbite-svelte-icons'
+    import { adminTabPath } from '$lib/utils/adminPaths'
+    import { gameHeading } from '$lib/utils/libraryTitles'
+    import { m } from '$lib/paraglide/messages'
+    import {
+        BellSolid,
+        BookmarkOutline,
+        BookmarkSolid,
+        DownloadOutline,
+        RefreshOutline
+    } from 'flowbite-svelte-icons'
     import {
         isInstalledApp,
         pwaInstallPrompt,
@@ -129,6 +139,27 @@
         if (!sessionUser || !session || session.primaryGame.hotseat) return undefined
         return siteGameService.cachedGame(session.primaryGame.id) ?? session.primaryGame
     })
+    const followedGames = getSiteContext().followedGames
+    let followableGame = $derived.by(() => {
+        const game = gameService.currentGameSession?.primaryGame
+        return game && followedGames.canToggle(game) ? game : undefined
+    })
+    let following = $derived(
+        followableGame !== undefined && followedGames.isFollowing(followableGame.id)
+    )
+    $effect(() => {
+        if (gameService.currentGameSession && sessionUser) {
+            followedGames.loadOnce().catch((error) => {
+                console.error('Error loading followed games', error)
+            })
+        }
+    })
+    function toggleFollowing() {
+        if (!followableGame) return
+        followedGames
+            .toggle(followableGame)
+            .catch((error) => toast.error(followFailureMessage(error)))
+    }
     let accountMenuOpen = $state(false)
     let showCallGame = $state(false)
     let showBugReport = $state(false)
@@ -143,18 +174,29 @@
     )
     let canInstallPwa = $derived(pwaInstallPrompt.available)
 
+    const PREFERENCES_LINK_PARAMETER = 'preferences'
+
     const openLoginModal = setLoginModal(() => {
         loginView = 'signin'
         showLoginModal = true
     })
 
-    afterNavigate(() => {
+    afterNavigate(({ to }) => {
         contentReport.close()
         showLoginModal = false
         showCallGame = false
         showBugReport = false
         showPreferences = false
+        if (to?.url.searchParams.has(PREFERENCES_LINK_PARAMETER)) openLinkedPreferences(to.url)
     })
+
+    function openLinkedPreferences(url: URL) {
+        const withoutParameter = new URL(url)
+        withoutParameter.searchParams.delete(PREFERENCES_LINK_PARAMETER)
+        replaceState(withoutParameter, {})
+        if (authorizationService.getSessionUser()) showPreferences = true
+        else openLoginModal()
+    }
 
     function selectTransitionCover(titleId: string | undefined) {
         for (const cover of document.querySelectorAll<HTMLImageElement>('img[data-game-cover]')) {
@@ -235,10 +277,10 @@
         return titlesById[gameService.currentGameSession.primaryGame.typeId]
     })
 
-    let currentVisibility = $derived(
+    let currentMaturity = $derived(
         currentDefinition
-            ? getTitleVisibility(currentDefinition.info.metadata)
-            : GameVisibility.Public
+            ? getTitleMaturity(currentDefinition.info.metadata)
+            : TitleMaturity.Released
     )
 
     async function onLogout() {
@@ -271,7 +313,7 @@
 
     async function gotoAdmin() {
         showCancelPrompt = false
-        await goto('/admin')
+        await goto(adminTabPath('users'))
     }
 
     async function gotoSignUps() {
@@ -302,7 +344,7 @@
 
     function createGame() {
         if (loading) {
-            toast.info('Loading game library...')
+            toast.info(m.loading_game_library())
             return
         }
         showCreateGameModel = true
@@ -355,15 +397,12 @@
             case VersionChange.Rollback:
                 console.log('Major upgrade detected')
                 onceMounted(() => {
-                    toast.warning(
-                        'The site has been updated and requires a page refresh.  Refreshing in 5 seconds',
-                        {
-                            duration: Number.POSITIVE_INFINITY,
-                            classes: {
-                                closeButton: 'hidden'
-                            }
+                    toast.warning(m.site_updated_refreshing(), {
+                        duration: Number.POSITIVE_INFINITY,
+                        classes: {
+                            closeButton: 'hidden'
                         }
-                    )
+                    })
                     setTimeout(() => {
                         location.reload()
                     }, 5000)
@@ -372,12 +411,9 @@
             case VersionChange.MinorUpgrade:
                 console.log('Minor upgrade detected')
                 onceMounted(() => {
-                    toast.info(
-                        'The site has been updated with new features or fixes, please refresh the page when you have a moment',
-                        {
-                            duration: Number.POSITIVE_INFINITY
-                        }
-                    )
+                    toast.info(m.site_updated_refresh_when_ready(), {
+                        duration: Number.POSITIVE_INFINITY
+                    })
                 })
                 break
             default:
@@ -389,13 +425,13 @@
 {#snippet gameName()}
     {#if gameService.currentGameSession}
         <Heading
-            class="text-nowrap text-center mt-2 sm:mt-0 max-w-[320px] dark:text-gray-200 font-medium tight overflow-clip text-ellipsis"
+            class="text-nowrap text-center mt-2 sm:mt-0 dark:text-gray-200 font-medium tight overflow-clip text-ellipsis"
             style=""
             tag="h4"
-            >{currentVisibility === GameVisibility.Public
-                ? ''
-                : `${currentVisibility.toUpperCase()}: `}{gameService.currentGameSession.primaryGame
-                .name}</Heading
+            >{gameHeading(
+                currentMaturity,
+                gameService.currentGameSession.primaryGame.name
+            )}</Heading
         >
     {/if}
 {/snippet}
@@ -416,13 +452,13 @@
 >
     <Navbar
         fluid={true}
-        class="site-navbar {currentVisibility !== GameVisibility.Public
+        class="site-navbar {currentMaturity !== TitleMaturity.Released
             ? 'dark:bg-red-900'
             : 'dark:bg-gray-800'} "
     >
         <div class="flex flex-col w-full">
             <div class="flex flex-row justify-between items-center w-full">
-                <div class="header-brand flex justify-center items-center">
+                <div class="header-brand flex flex-1 min-w-0 items-center">
                     <NavBrand href={sessionUser ? '/library' : '/'} class="shrink-0 cursor-pointer">
                         <!-- A steel cowbell with its drumstick: more cowbell. -->
                         <svg
@@ -490,18 +526,18 @@
                     </NavBrand>
 
                     <div
-                        class="header-title hidden sm:block rounded-lg py-2 px-2 md:px-4 flex flex-col justify-start items-start ml-4"
+                        class="header-title hidden sm:block min-w-0 rounded-lg py-2 px-2 md:px-4 ml-4"
                     >
                         {@render gameName()}
                     </div>
                 </div>
-                <div class="header-actions flex items-center">
+                <div class="header-actions flex shrink-0 items-center">
                     <div class="header-links flex items-center gap-3 mr-4">
                         <a
                             href="/about"
                             class="about-link hidden md:inline-flex text-sm font-medium text-gray-700 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white"
                         >
-                            About Us
+                            {m.nav_about_us()}
                         </a>
                         <div class="header-icons flex items-center gap-3">
                             <a
@@ -546,10 +582,10 @@
                                 <button
                                     type="button"
                                     class="bug-report-button inline-flex items-center leading-none cursor-pointer text-gray-700 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white"
-                                    title="Report a bug"
+                                    title={m.nav_report_bug()}
                                     onclick={() => (showBugReport = true)}
                                 >
-                                    <span class="sr-only">Report a bug</span>
+                                    <span class="sr-only">{m.nav_report_bug()}</span>
                                     <svg
                                         aria-hidden="true"
                                         viewBox="0 0 24 24"
@@ -563,6 +599,24 @@
                                     </svg>
                                 </button>
                             {/if}
+                            {#if followableGame}
+                                <button
+                                    type="button"
+                                    class="follow-button inline-flex items-center leading-none cursor-pointer {following
+                                        ? 'text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300'
+                                        : 'text-gray-700 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white'}"
+                                    aria-pressed={following}
+                                    title={following ? m.nav_following_game() : m.nav_follow_game()}
+                                    onclick={toggleFollowing}
+                                >
+                                    <span class="sr-only">{m.nav_follow_game()}</span>
+                                    {#if following}
+                                        <BookmarkSolid class="h-5 w-5" aria-hidden="true" />
+                                    {:else}
+                                        <BookmarkOutline class="h-5 w-5" aria-hidden="true" />
+                                    {/if}
+                                </button>
+                            {/if}
                         </div>
                     </div>
                     {#if sessionUser}
@@ -572,12 +626,14 @@
                                 color="blue"
                                 class="{showPwaRefresh || canInstallPwa ? 'me-1' : 'me-4'} h-[30px]"
                                 onclick={gotoDashboard}
-                                ><span class="my-games-label">My&nbsp;</span>Games</Button
+                                ><span class="my-games-label">{m.nav_my_games()}</span><span
+                                    class="games-label">{m.nav_games()}</span
+                                ></Button
                             >
                             {#if showPwaRefresh}
                                 <button
                                     class="pwa-refresh me-1 cursor-pointer text-blue-700 hover:text-blue-900 dark:text-blue-300 dark:hover:text-blue-100"
-                                    aria-label="Refresh to update"
+                                    aria-label={m.nav_refresh_to_update()}
                                     onclick={() => location.reload()}
                                 >
                                     <RefreshOutline class="h-6 w-6" aria-hidden="true" />
@@ -586,7 +642,7 @@
                             {#if canInstallPwa}
                                 <button
                                     class="pwa-install me-3 cursor-pointer text-blue-700 hover:text-blue-900 dark:text-blue-300 dark:hover:text-blue-100"
-                                    aria-label="Install SuharTabletop"
+                                    aria-label={m.nav_install_app()}
                                     onclick={installPwa}
                                 >
                                     <DownloadOutline class="h-6 w-6" aria-hidden="true" />
@@ -597,7 +653,7 @@
                         <button
                             id="user-drop"
                             class="account-menu cursor-pointer text-gray-700 dark:text-gray-300"
-                            aria-label="Open account menu"
+                            aria-label={m.nav_open_account_menu()}
                         >
                             <span class="account-avatar"><AccountAvatar user={sessionUser} /></span>
                             <svg
@@ -622,7 +678,8 @@
                             <DropdownGroup class="py-1">
                                 <DropdownHeader class="py-2">
                                     <span class="block text-sm"
-                                        >{sessionUser.username || 'username not assigned'}</span
+                                        >{sessionUser.username ||
+                                            m.nav_username_not_assigned()}</span
                                     >
                                 </DropdownHeader>
                                 <DropdownDivider class={nextGame ? 'mb-0' : ''} />
@@ -634,7 +691,7 @@
                                         <span
                                             class="inline-flex items-center gap-2 whitespace-nowrap"
                                         >
-                                            Next turn
+                                            {m.nav_next_turn()}
                                             <span
                                                 class="inline-flex min-w-5 items-center justify-center rounded-full bg-blue-100 px-1.5 py-0.5 text-xs font-semibold tabular-nums text-blue-800 dark:bg-blue-900 dark:text-blue-200"
                                                 >{otherTurnCount}</span
@@ -645,34 +702,28 @@
                                 {/if}
                                 {#if callOffer}
                                     <DropdownItem
-                                        class="w-full text-left"
+                                        class="w-full text-left whitespace-nowrap"
                                         onclick={() => (showCallGame = true)}
-                                        >{callOffer.label}…</DropdownItem
+                                        >{callOffer.label}</DropdownItem
                                     >
                                     <DropdownDivider />
                                 {/if}
                                 {#if bgStatsUrl}
                                     <DropdownItem class="w-full text-left" href={bgStatsUrl}
-                                        >Log to BG Stats</DropdownItem
+                                        >{m.nav_log_to_bg_stats()}</DropdownItem
                                     >
                                 {/if}
-                                {#if reportGame}
-                                    <DropdownItem
-                                        class="w-full text-left"
-                                        onclick={() => contentReport.open()}>Report…</DropdownItem
-                                    >
-                                {/if}
-                                {#if bgStatsUrl || reportGame}
+                                {#if bgStatsUrl}
                                     <DropdownDivider />
                                 {/if}
                                 <DropdownItem class="w-full text-left" onclick={gotoProfile}
-                                    >Profile</DropdownItem
+                                    >{m.nav_profile()}</DropdownItem
                                 >
                                 <DropdownItem class="w-full text-left" onclick={openPreferences}
-                                    >Preferences</DropdownItem
+                                    >{m.preferences_title()}</DropdownItem
                                 >
                                 <DropdownItem class="w-full text-left" onclick={gotoNotifications}
-                                    >Notifications</DropdownItem
+                                    >{m.nav_notifications()}</DropdownItem
                                 >
                                 {#if authorizationService.isAdmin}
                                     <DropdownItem class="w-full text-left" onclick={gotoAdmin}
@@ -686,8 +737,16 @@
                                 <DropdownDivider />
                                 <DropdownItem
                                     onclick={gotoAbout}
-                                    class="{aboutMenuClass} w-full text-left">About us</DropdownItem
+                                    class="{aboutMenuClass} w-full text-left"
+                                    >{m.nav_about_us()}</DropdownItem
                                 >
+                                {#if reportGame}
+                                    <DropdownItem
+                                        class="w-full text-left"
+                                        onclick={() => contentReport.open()}
+                                        >{m.nav_report()}</DropdownItem
+                                    >
+                                {/if}
 
                                 <DropdownDivider class={aboutMenuClass} />
                                 {#if authorizationService.canUseDeveloperTools}
@@ -710,7 +769,7 @@
                                     </li>
                                 {/if}
                                 <DropdownItem class="w-full text-left" onclick={logout}
-                                    >Sign out</DropdownItem
+                                    >{m.nav_sign_out()}</DropdownItem
                                 >
                                 {#if authorizationService.canUseDeveloperTools}
                                     <DropdownDivider />
@@ -742,13 +801,15 @@
                         {#if canInstallPwa}
                             <button
                                 class="pwa-install me-1 cursor-pointer text-blue-700 hover:text-blue-900 dark:text-blue-300 dark:hover:text-blue-100"
-                                aria-label="Install SuharTabletop"
+                                aria-label={m.nav_install_app()}
                                 onclick={installPwa}
                             >
                                 <DownloadOutline class="h-6 w-6" aria-hidden="true" />
                             </button>
                         {/if}
-                        <Button onclick={openLoginModal} size="sm" color="blue">Sign in</Button>
+                        <Button onclick={openLoginModal} size="sm" color="blue"
+                            >{m.nav_sign_in()}</Button
+                        >
                     {/if}
                 </div>
             </div>
@@ -769,8 +830,8 @@
 {:else}
     <AuthModal
         bind:open={showLoginModal}
-        title={loginViewTitles[loginView]}
-        label={loginView === 'signin' ? 'Sign in' : loginViewTitles[loginView]}
+        title={loginViewTitles[loginView]()}
+        label={loginView === 'signin' ? m.nav_sign_in() : loginViewTitles[loginView]()}
         variant={loginView === 'signin' ? 'welcome' : 'form'}
     >
         <LoginPanel bind:view={loginView} />
@@ -790,7 +851,13 @@
     />
 {/if}
 {#if sessionUser}
-    <Modal bind:open={showPreferences} title="Preferences" size="sm" outsideclose autoclose={false}>
+    <Modal
+        bind:open={showPreferences}
+        title={m.preferences_title()}
+        size="sm"
+        outsideclose
+        autoclose={false}
+    >
         <PreferencesPanel />
     </Modal>
 {/if}
@@ -816,11 +883,10 @@
 >
     <Alert color="blue" class="dark:bg-transparent dark:text-blue-400">
         <div class="flex items-center gap-3">
-            <span class="text-lg font-medium">Just so you know...</span>
+            <span class="text-lg font-medium">{m.notification_prompt_dismissed_title()}</span>
         </div>
         <p class="mt-2 mb-4 text-sm">
-            If you do not want to be prompted about notifications any more, you can configure that
-            in your prefences.
+            {m.notification_prompt_dismissed_body()}
         </p>
         <div class="flex gap-2">
             <Button
@@ -828,10 +894,10 @@
                     showCancelPrompt = false
                 }}
                 size="xs"
-                color="blue">Got it</Button
+                color="blue">{m.got_it()}</Button
             >
             <Button onclick={openPreferences} size="xs" outline color="light"
-                >Go to Preferences</Button
+                >{m.notification_prompt_go_to_preferences()}</Button
             >
         </div>
     </Alert>
@@ -843,18 +909,15 @@
                 <p class="flex items-center text-sm font-normal text-gray-500 dark:text-gray-400">
                     <span class="inline-flex p-1 me-3 bg-gray-200 rounded-full dark:bg-gray-600">
                         <BellSolid class="w-3 h-3 text-gray-500 dark:text-gray-400" />
-                        <span class="sr-only">Light bulb</span>
+                        <span class="sr-only">{m.notification_prompt_icon()}</span>
                     </span>
-                    <span>
-                        Receive notifications about game invitations and to let you know it is your
-                        turn?
-                    </span>
+                    <span>{m.notification_prompt_question()}</span>
                 </p>
                 <Button
                     onclick={() => requestNotificationPermission()}
                     color="blue"
                     class="ms-4 max-h-[24px]"
-                    size="xs">Allow</Button
+                    size="xs">{m.notification_prompt_allow()}</Button
                 >
             </div>
 
@@ -863,7 +926,7 @@
                     onclick={() => dismissPrompt()}
                     color="light"
                     class="ms-4 max-h-[24px]"
-                    size="xs">Close</Button
+                    size="xs">{m.close()}</Button
                 >
             </div>
         </div></Banner
@@ -873,7 +936,8 @@
 
 <style>
     .game-logo,
-    .game-menu-icon {
+    .game-menu-icon,
+    .games-label {
         display: none;
     }
     .cowbell {
@@ -885,6 +949,8 @@
         .cowbell {
             display: none;
         }
+    .my-games-label {
+        white-space: nowrap;
     }
     .account-menu {
         display: grid;
@@ -916,19 +982,14 @@
             padding-block: 4px;
         }
         .mobile-game-header .header-brand {
-            flex: 1;
-            min-width: 0;
-            justify-content: flex-start;
             padding-left: 8px;
         }
         .mobile-game-header .header-actions {
-            flex-shrink: 0;
             margin-left: 8px;
         }
         .mobile-game-header .header-title {
             display: block;
             flex: 1;
-            min-width: 0;
             margin-left: 12px;
             padding: 0;
         }
@@ -938,6 +999,9 @@
             font-size: 14px;
             line-height: 20px;
             text-align: left;
+        }
+        .mobile-game-header .games-label {
+            display: inline;
         }
         .mobile-game-header .mobile-game-title,
         .mobile-game-header .my-games-label,
@@ -954,7 +1018,8 @@
         .game-session-header .header-icons {
             gap: 0;
         }
-        .mobile-game-header .bug-report-button {
+        .mobile-game-header .bug-report-button,
+        .mobile-game-header .follow-button {
             justify-content: center;
             width: 40px;
             height: 40px;

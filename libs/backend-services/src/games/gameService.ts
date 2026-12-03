@@ -1,5 +1,6 @@
 import { lookupTitle, lookupTitles, type TitleLookup } from './titleLookup.js'
 import { enqueueTournamentTask } from '../competitions/tournamentTasks.js'
+import { messageLocale } from '@tabletop/email/i18n'
 import { watchTournamentGame } from '../competitions/tournamentStalls.js'
 import { Timed, measure, measureSync, countTiming } from '../diagnostics/requestTimings.js'
 import type { ProjectedHistoryCache } from './projectedHistoryCache.js'
@@ -17,7 +18,9 @@ import {
     linkGameContinuation,
     GameForkError,
     findLast,
+    isInstructedAction,
     isOutOfTurnDeclaration,
+    isUndoTargetAt,
     isStandingDeclaration,
     isSameSimultaneousGroup,
     type CallVote,
@@ -34,12 +37,15 @@ import {
     PlayerVoteOutcome,
     playerVoteOutcome,
     PlayerVoteRequestedNotification,
+    UndoVoteDeclinedNotification,
     TookOverSeatNotification,
     LostSeatNotification,
     isActiveNamedAccount,
     UndoVote,
     UndoVotePreview,
     playerVoteIneligibility,
+    gameHoldsUpPlayer,
+    awaitsAnswerFrom,
     callRequestIneligibility,
     playerUndoRestriction,
     PlayerUndoRestriction,
@@ -52,6 +58,7 @@ import {
     findPlayerForUserId,
     gameUserIds,
     isListedPublicGame,
+    isFollowableGame,
     ownerMayDeleteGame,
     Game,
     GameAction,
@@ -62,6 +69,13 @@ import {
     GameNotificationAction,
     type GameNotificationData,
     GameStartedNotification,
+    GameStartableNotification,
+    StartedWithoutYouNotification,
+    joinedPlayers,
+    joinedSeats,
+    normalizePlayerCounts,
+    ownerMayStartEarly,
+    reachedSmallestPlayerCount,
     GameState,
     GameStatus,
     GameStatusCategory,
@@ -96,6 +110,7 @@ import {
     type TournamentTableHandover,
     type TournamentSchedule,
     receivesGameAndCompetitionEmail,
+    receivesGameEmail,
     playersWithDeletedAccount,
     playersWithRenamedSeat,
     turnReminderChoices
@@ -123,6 +138,7 @@ import {
     GameNotWaitingForPlayersError,
     GameNotWaitingToStartError,
     GamePlayerCountInvalidError,
+    GamePlayerCountsInvalidError,
     GamePropertyIsRequiredError,
     GameUpdateCollisionError,
     InvalidPlayerIdError,
@@ -142,6 +158,7 @@ import { GameInvitationTokenData } from '../tokens/tokenData.js'
 import { nanoid } from 'nanoid'
 import { seatHandover, type SeatHolder } from './seatHandover.js'
 import { GameStore, type GameData, type UndoActionWindow } from '../persistence/stores/gameStore.js'
+import type { GameFollowStore } from '../persistence/stores/gameFollowStore.js'
 import { UpdateValidationResult } from '../persistence/stores/validator.js'
 import { Retryable } from 'typescript-retry-decorator'
 import { RedisCacheService } from '../cache/cacheService.js'
@@ -213,6 +230,10 @@ export class GameService {
         private readonly notificationService: NotificationService,
         private readonly cacheService: RedisCacheService,
         private readonly availableTitles: TitleLookup,
+        private readonly gameFollows: Pick<
+            GameFollowStore,
+            'findFollowerIds' | 'removeFollow' | 'deleteFollowsForGame'
+        >,
         private readonly projectedHistory?: ProjectedHistoryCache
     ) {}
 
@@ -268,6 +289,10 @@ export class GameService {
         if (game.paceMinutes !== undefined && !newGame.hotseat)
             newGame.paceMinutes = snapPaceMinutes(game.paceMinutes)
         else delete newGame.paceMinutes
+        const playerCounts = this.requestedPlayerCounts(newGame, game.playerCounts)
+        if (playerCounts) newGame.playerCounts = playerCounts
+        else delete newGame.playerCounts
+        delete newGame.startableNotified
         this.assertGameNameAllowed(newGame, owner)
 
         // Check the specified players and populate them with user data
@@ -276,6 +301,7 @@ export class GameService {
         this.checkForDuplicatePlayers(newGame.players)
 
         this.validatePlayerCount(newGame.id, newGame.players, definition)
+        this.validatePlayerCounts(newGame.id, newGame.playerCounts, newGame.players, definition)
 
         this.assertOwnerSeatedUnlessDeveloper(newGame, owner)
 
@@ -560,6 +586,8 @@ export class GameService {
     ): Promise<void> {
         await this.cacheService.delete(this.makeTurnNotificationCacheKey(formerUserId, game.id))
         await this.notifyGamePlayers(GameNotificationAction.Update, { game }, [formerUserId])
+        const newUserId = game.players.find((player) => player.id === playerId)?.userId
+        if (newUserId) await this.stopFollowingSeatedGame(newUserId, game)
         if (game.activePlayerIds?.includes(playerId))
             await this.scheduleTurnNotifications(game, [playerId], FIRST_TURN_REMINDER_INDEX)
     }
@@ -694,19 +722,15 @@ export class GameService {
         for (const player of game.players) {
             if (!player.userId || player.userId === user.id) continue
             const recipient = await this.userService.getUser(player.userId)
-            if (
-                !recipient ||
-                !canHoldAuthenticatedSession(recipient) ||
-                !receivesGameAndCompetitionEmail(recipient)
-            )
-                continue
+            if (!recipient || !receivesGameEmail(recipient)) continue
             await this.taskService.createPushTask({
                 queue: 'game-end-email',
                 path: '/email/sendPlayerRemovedEmail',
                 payload: {
                     removedUserId: user.id,
                     gameId: game.id,
-                    toEmail: recipient.email
+                    toEmail: recipient.email,
+                    recipientId: recipient.id
                 } satisfies PlayerRemovedEmailTask,
                 uniqueName: `player-removed-${user.id}-${game.id}-${recipient.id}`
             })
@@ -750,6 +774,7 @@ export class GameService {
             }
         })
         await this.notifyGameAudience(GameNotificationAction.Delete, { game })
+        await this.forgetGameFollows(game)
     }
 
     async forkGame({
@@ -947,6 +972,10 @@ export class GameService {
         return this.gameStore.findTitleActivity(titleId)
     }
 
+    getTitleName(titleId: string): string {
+        return this.getTitle(titleId)?.info.metadata.name ?? titleId
+    }
+
     getSeriesTitleIds(seriesId: string, roles: readonly Role[]): string[] {
         return this.getTitles()
             .filter(
@@ -964,6 +993,11 @@ export class GameService {
             inProgress: listed(activity.inProgress),
             recentlyFinished: listed(activity.recentlyFinished)
         }
+    }
+
+    /** Every Title's open games in a Series lobby, whoever may discover the Title. */
+    async getOpenSeriesGames(seriesId: string): Promise<Game[]> {
+        return (await this.gameStore.findSeriesActivity(seriesId)).open
     }
 
     async getCompletedGamesForUser(user: User): Promise<Game[]> {
@@ -1124,7 +1158,9 @@ export class GameService {
         }
 
         let usersByPlayerId: Record<string, User> = {}
-        if (fields.players !== undefined) {
+        if (fields.players === undefined) {
+            delete fields.playerCounts
+        } else {
             const definition = await this.getTitle(game.typeId)
             if (!definition) {
                 // This should be a different error, but also should never happen
@@ -1132,6 +1168,8 @@ export class GameService {
             }
 
             this.validatePlayerCount(gameId, fields.players, definition)
+            fields.playerCounts = this.requestedPlayerCounts(game, fields.playerCounts)
+            this.validatePlayerCounts(gameId, fields.playerCounts, fields.players, definition)
 
             usersByPlayerId = await this.validateAndPopulatePlayers(fields.players, owner)
             if (fields.isPublic === false) {
@@ -1295,6 +1333,9 @@ export class GameService {
                 }
                 player.status = PlayerStatus.Joined
                 fieldsToUpdate.players = players
+                if (this.becomesStartable({ ...existingGame, players })) {
+                    fieldsToUpdate.startableNotified = true
+                }
                 return UpdateValidationResult.Proceed
             }
         })
@@ -1308,7 +1349,11 @@ export class GameService {
         if (user.id !== updatedGame.ownerId) {
             await this.notifyJoined(user, updatedGame, player)
         }
+        if (updatedFields.includes('startableNotified')) {
+            await this.notifyGameStartable(updatedGame)
+        }
         await this.ensureAutoStartScheduled(updatedGame)
+        await this.stopFollowingSeatedGame(user.id, updatedGame)
         return updatedGame
     }
 
@@ -1386,7 +1431,8 @@ export class GameService {
             userId: owner.id,
             gameId: game.id,
             token,
-            toEmail: user.email
+            toEmail: user.email,
+            inviteeId: user.id
         })
     }
 
@@ -1410,14 +1456,24 @@ export class GameService {
             throw new UnauthorizedAccessError({ user, gameId })
         }
 
-        const startedGame = await this.startReadyGame(definition, game, (existingGame) => {
-            if (existingGame.status !== GameStatus.WaitingToStart) {
+        const { minPlayers } = definition.info.metadata
+        const seatedGame = ownerMayStartEarly(game, minPlayers)
+            ? { ...game, players: joinedPlayers(game) }
+            : game
+        const startedGame = await this.startReadyGame(definition, seatedGame, (existingGame) => {
+            if (
+                existingGame.status !== GameStatus.WaitingToStart &&
+                !ownerMayStartEarly(existingGame, minPlayers)
+            ) {
                 throw new GameNotWaitingToStartError({ id: gameId })
             }
             return UpdateValidationResult.Proceed
         })
         assertExists(startedGame, `Game ${gameId} start was cancelled`)
-        await this.notifyStartedGame(startedGame)
+        const removedPlayers = game.players.filter(
+            (player) => !startedGame.players.some((seated) => seated.id === player.id)
+        )
+        await this.notifyStartedGame(startedGame, removedPlayers)
         return startedGame
     }
 
@@ -1474,7 +1530,12 @@ export class GameService {
             // Forked games just need the status to be updated
             ;[startedGame] = await this.gameStore.updateGame({
                 game,
-                fields: { startedAt: new Date(), status: GameStatus.Started },
+                fields: {
+                    startedAt: new Date(),
+                    status: GameStatus.Started,
+                    players: game.players,
+                    playerCounts: undefined
+                },
                 validator: validateCurrentReadyGame
             })
         } else {
@@ -1493,6 +1554,8 @@ export class GameService {
                 fields: {
                     startedAt: new Date(),
                     status: GameStatus.Started,
+                    players: game.players,
+                    playerCounts: undefined,
                     seed: initializedGame.seed,
                     ...(initializedGame.protectedInformation ? { protectedInformation: true } : {}),
                     progress: initializedGame.progress,
@@ -1511,9 +1574,19 @@ export class GameService {
         return readiness === UpdateValidationResult.Proceed ? startedGame : undefined
     }
 
-    private async notifyStartedGame(game: Game): Promise<void> {
-        await this.notifyGamePlayers(GameNotificationAction.Update, { game })
+    private async notifyStartedGame(game: Game, removedPlayers: Player[] = []): Promise<void> {
+        const removedUsers = removedPlayers.flatMap(({ userId, status }) =>
+            userId ? [{ userId, invited: status === PlayerStatus.Reserved }] : []
+        )
+        await this.notifyGamePlayers(
+            GameNotificationAction.Update,
+            { game },
+            removedUsers.map(({ userId }) => userId)
+        )
         await this.announceGameStart(game)
+        for (const { userId, invited } of removedUsers) {
+            if (invited) await this.notifyStartedWithoutYou(userId, game)
+        }
     }
 
     private async announceGameStart(game: Game): Promise<void> {
@@ -1562,6 +1635,9 @@ export class GameService {
             this.verifyUserIsActionPlayer(action, game, user)
         }
 
+        // Checked again with the stored Game below; checked here first because superseding a
+        // declaration persists its reversal before the Action is applied.
+        this.assertNotHeldUpByUndoVote(game, player, user, action)
         game = await this.supersedeDeclaration({ definition, game, action, user })
         const reconciledRace = await this.reconcileRace({ definition, game, action })
 
@@ -1601,6 +1677,8 @@ export class GameService {
                     if (existingGame.status !== GameStatus.Started) {
                         throw new GameNotInProgressError({ id: gameId })
                     }
+
+                    this.assertNotHeldUpByUndoVote(existingGame, player, user, action)
 
                     const executedState = actionResult.actionCascade.before
                     if (
@@ -1688,24 +1766,11 @@ export class GameService {
             priorState
         })
 
-        const newlyActivePlayerIds = updatedState.activePlayerIds.filter(
-            (playerId) => !priorState.activePlayerIds.includes(playerId)
-        )
-        await this.scheduleTurnNotifications(
-            representation.game,
-            newlyActivePlayerIds,
-            FIRST_TURN_REMINDER_INDEX
-        )
-        const actingPlayerKeepsTurn =
-            priorState.activePlayerIds.includes(player.id) &&
-            updatedState.activePlayerIds.includes(player.id)
-        if (actingPlayerKeepsTurn) {
-            await this.scheduleTurnNotifications(
-                representation.game,
-                [player.id],
-                DEFERRED_TURN_REMINDER_INDEX
-            )
-        }
+        await this.remindActivePlayers(representation.game, {
+            activePlayerIds: updatedState.activePlayerIds,
+            alreadyActivePlayerIds: priorState.activePlayerIds,
+            actingPlayerId: player.id
+        })
 
         if (!game.result && representation.game.result) {
             await this.sendGameEndEmail(representation.game)
@@ -1828,6 +1893,21 @@ export class GameService {
         return raced
     }
 
+    private assertNotHeldUpByUndoVote(
+        game: Game,
+        player: Player,
+        user: User,
+        action: GameAction
+    ): void {
+        if (player.userId === user.id && gameHoldsUpPlayer(game, player)) {
+            throw new DisallowedActionError({
+                gameId: game.id,
+                actionId: action.id,
+                reason: 'the undo request needs your answer first'
+            })
+        }
+    }
+
     private async supersedeDeclaration({
         definition,
         game,
@@ -1938,7 +2018,13 @@ export class GameService {
             }
         }
 
-        return this.reverseActions({ definition, game, user, plan })
+        return this.reverseActions({
+            definition,
+            game,
+            user,
+            plan,
+            actingPlayerId: userPlayer?.id
+        })
     }
 
     @Timed('game.previewUndoVote')
@@ -2130,7 +2216,7 @@ export class GameService {
             return updatedGame
         }
         return vote.kind === PlayerVoteKind.Undo
-            ? this.resolveUndoVote({ user, definition, gameId, vote })
+            ? this.resolveUndoVote({ user, definition, gameId, vote, approvingPlayer: player })
             : this.passCall({ user, definition, game: updatedGame, vote })
     }
 
@@ -2147,7 +2233,14 @@ export class GameService {
         const game = await this.requireGame(gameId)
         const player = this.findVotingPlayer({ user, game })
         if (game.vote?.kind !== PlayerVoteKind.Call) {
-            return this.closeVote(game, voteId)
+            const [updatedGame, closedVote] = await this.closeVote(game, voteId)
+            if (
+                closedVote?.kind === PlayerVoteKind.Undo &&
+                closedVote.initiatorPlayerId !== player.id
+            ) {
+                await this.notifyUndoVoteDeclined(updatedGame, closedVote, player)
+            }
+            return updatedGame
         }
         const [updatedGame, updatedFields] = await this.gameStore.updateGame({
             game,
@@ -2157,10 +2250,7 @@ export class GameService {
                 if (vote?.id !== voteId || vote.kind !== PlayerVoteKind.Call) {
                     throw new DisallowedPlayerVoteError({ gameId, reason: 'the vote is closed' })
                 }
-                if (
-                    vote.approvingPlayerIds.includes(player.id) ||
-                    vote.decliningPlayerIds.includes(player.id)
-                ) {
+                if (!awaitsAnswerFrom(vote, player.id)) {
                     return UpdateValidationResult.Cancel
                 }
                 const declined = {
@@ -2198,7 +2288,8 @@ export class GameService {
                 reason: 'only the player who asked can withdraw it'
             })
         }
-        return this.closeVote(game, voteId)
+        const [updatedGame] = await this.closeVote(game, voteId)
+        return updatedGame
     }
 
     @Retryable({
@@ -2209,12 +2300,14 @@ export class GameService {
         user,
         definition,
         gameId,
-        vote
+        vote,
+        approvingPlayer
     }: {
         user: User
         definition: GameDefinition
         gameId: string
         vote: UndoVote
+        approvingPlayer: Player
     }): Promise<Game> {
         const { game, undoWindow } = await this.readUndoWindow(gameId, {
             actionId: vote.targetActionId
@@ -2227,7 +2320,8 @@ export class GameService {
             plan = this.planUndo({ definition, game, undoWindow, actionId: vote.targetActionId })
         } catch (error) {
             if (error instanceof DisallowedUndoError) {
-                return this.closeVote(game, vote.id)
+                const [updatedGame] = await this.closeVote(game, vote.id)
+                return updatedGame
             }
             throw error
         }
@@ -2236,6 +2330,7 @@ export class GameService {
             game,
             user,
             plan,
+            actingPlayerId: approvingPlayer.id,
             resolvingVoteId: vote.id
         })
         return representation.game
@@ -2406,19 +2501,23 @@ export class GameService {
         }
     }
 
-    private async closeVote(game: Game, voteId: string): Promise<Game> {
+    private async closeVote(game: Game, voteId: string): Promise<[Game, PlayerVote | undefined]> {
+        let openVote: PlayerVote | undefined
         const [updatedGame, updatedFields] = await this.gameStore.updateGame({
             game,
             fields: { vote: undefined },
-            validator: (existingGame) =>
-                existingGame.vote?.id === voteId
+            validator: (existingGame) => {
+                openVote = existingGame.vote
+                return openVote?.id === voteId
                     ? UpdateValidationResult.Proceed
                     : UpdateValidationResult.Cancel
+            }
         })
-        if (updatedFields.length > 0) {
-            await this.notifyGamePlayers(GameNotificationAction.Update, { game: updatedGame })
+        if (updatedFields.length === 0) {
+            return [updatedGame, undefined]
         }
-        return updatedGame
+        await this.notifyGamePlayers(GameNotificationAction.Update, { game: updatedGame })
+        return [updatedGame, openVote]
     }
 
     private async requireGame(gameId: string): Promise<Game> {
@@ -2470,11 +2569,15 @@ export class GameService {
     private undoVotePreview(plan: UndoPlan, player: Player): UndoVotePreview {
         const { actionToUndo, actions } = plan
         assertExists(actionToUndo.index, 'Undo target has no index')
-        const userActions = actions.filter((action) => action.source === ActionSource.User)
+        const playerActions = actions.filter(
+            (action) => action.source === ActionSource.User || isInstructedAction(action)
+        )
         return {
             targetActionId: actionToUndo.id,
             targetActionIndex: actionToUndo.index,
-            affectedPlayerIds: [...new Set(userActions.flatMap((action) => action.playerId ?? []))],
+            affectedPlayerIds: [
+                ...new Set(playerActions.flatMap((action) => action.playerId ?? []))
+            ],
             ownUndoReaches:
                 actionToUndo.playerId === player.id &&
                 playerUndoRestriction(actions, actionToUndo, player.id) === undefined
@@ -2532,18 +2635,16 @@ export class GameService {
             throw new DisallowedUndoError({ gameId, actionId, reason: `Action not found` })
         }
         const actionToUndo = undoWindow.targetAction
-
-        if (actionToUndo.source !== ActionSource.User) {
-            throw new DisallowedUndoError({
-                gameId,
-                actionId,
-                reason: `Cannot undo non-user action`
-            })
-        }
-
         const targetPosition = undoWindow.actions.findIndex((action) => action.id === actionId)
         if (targetPosition < 0) {
             throw new DisallowedUndoError({ gameId, actionId, reason: `No actions to undo` })
+        }
+        if (!isUndoTargetAt(undoWindow.actions, targetPosition)) {
+            throw new DisallowedUndoError({
+                gameId,
+                actionId,
+                reason: `Cannot undo to the middle of a turn`
+            })
         }
         const retainedActions = undoWindow.actions.slice(0, targetPosition)
         const actions = undoWindow.actions.slice(targetPosition)
@@ -2581,18 +2682,21 @@ export class GameService {
         game,
         user,
         plan,
+        actingPlayerId,
         resolvingVoteId
     }: {
         definition: GameDefinition
         game: Game
         user: User
         plan: UndoPlan
+        actingPlayerId?: string
         resolvingVoteId?: string
     }): Promise<UndoResultsRepresentation> {
         const { actionToUndo, actions } = plan
         let gameState = plan.state
         const priorActionCount = gameState.actionCount
         const priorChecksum = gameState.actionChecksum
+        const priorActivePlayerIds = gameState.activePlayerIds
 
         const redoActions = []
         for (const [position, action] of actions.entries()) {
@@ -2618,8 +2722,14 @@ export class GameService {
         }
 
         measureSync('engine.validate', () => gameEngine.validateCanonicalState(gameState))
+        const afterUndo = gameEngine.actionsAfterUndo({
+            undone: actionToUndo,
+            state: gameState,
+            game,
+            reapplied: redoActions
+        })
         const redoneActions: GameAction[] = []
-        for (const redoAction of redoActions) {
+        for (const redoAction of afterUndo) {
             const target = { action: redoAction, state: gameState, game }
             const redone = measureSync('engine.execute', () =>
                 isOutOfTurnDeclaration(redoAction)
@@ -2631,7 +2741,7 @@ export class GameService {
             gameState = redone.updatedState
         }
 
-        return this.persistReversal({
+        const representation = await this.persistReversal({
             definition,
             gameId: game.id,
             user,
@@ -2645,6 +2755,13 @@ export class GameService {
             priorChecksum,
             resolvingVoteId
         })
+        await this.remindActivePlayers(representation.game, {
+            activePlayerIds: gameState.activePlayerIds,
+            // A passed vote can change the position of a Player who keeps the turn.
+            alreadyActivePlayerIds: resolvingVoteId === undefined ? priorActivePlayerIds : [],
+            actingPlayerId
+        })
+        return representation
     }
 
     private async persistReversal({
@@ -2862,6 +2979,36 @@ export class GameService {
             })
     }
 
+    private requestedPlayerCounts(
+        game: Pick<Game, 'hotseat' | 'parentId'>,
+        playerCounts: number[] | undefined
+    ): number[] | undefined {
+        return game.hotseat || game.parentId !== undefined || playerCounts === undefined
+            ? undefined
+            : normalizePlayerCounts(playerCounts)
+    }
+
+    private validatePlayerCounts(
+        id: string,
+        playerCounts: number[] | undefined,
+        players: Player[],
+        definition: GameDefinition
+    ): void {
+        if (playerCounts === undefined) return
+        const { minPlayers, maxPlayers } = definition.info.metadata
+        const largest = playerCounts[playerCounts.length - 1]
+        if (playerCounts[0] < minPlayers || largest > maxPlayers || largest !== players.length)
+            throw new GamePlayerCountsInvalidError({ id, playerCounts })
+    }
+
+    private becomesStartable(game: Game): boolean {
+        return (
+            game.startableNotified !== true &&
+            reachedSmallestPlayerCount(game) &&
+            game.players.some((player) => player.status !== PlayerStatus.Joined)
+        )
+    }
+
     private checkForDuplicatePlayers(players: Player[]): void {
         const userIds = new Set<string>()
         for (const player of players) {
@@ -2946,11 +3093,48 @@ export class GameService {
         formerUserIds: string[] = []
     ): Promise<void> {
         const notification = createGameNotification(action, data)
+        const userIds = new Set([
+            ...gameUserIds(data.game),
+            ...formerUserIds,
+            ...(await this.findGameFollowerIds(data.game))
+        ])
         await this.notificationService.sendNotification({
             notification,
-            topics: [...gameUserIds(data.game), ...formerUserIds].map(userTopic),
+            topics: [...userIds].map(userTopic),
             channels: [NotificationDistributionMethod.Topical]
         })
+    }
+
+    // The seat change has already committed. A follow left behind is pruned the next time the
+    // user's followed games load, so a failed removal must not fail the seat change.
+    private async stopFollowingSeatedGame(userId: string, game: Game): Promise<void> {
+        try {
+            await this.gameFollows.removeFollow({ userId, gameId: game.id })
+        } catch (error) {
+            console.error('Removing a seated game follow failed', { gameId: game.id, error })
+        }
+    }
+
+    // The deletion has already committed. Follows left behind are pruned the next time each
+    // follower's list loads, so a failed cleanup must not fail the deletion.
+    private async forgetGameFollows(game: Game): Promise<void> {
+        try {
+            await this.gameFollows.deleteFollowsForGame(game.id)
+        } catch (error) {
+            console.error('Deleting game follows failed', { gameId: game.id, error })
+        }
+    }
+
+    // Followers only follow the game from their lists, so a failed lookup must not stop the
+    // players' notification.
+    private async findGameFollowerIds(game: Game): Promise<string[]> {
+        if (!isFollowableGame(game)) return []
+        try {
+            return await this.gameFollows.findFollowerIds(game.id)
+        } catch (error) {
+            console.error('Game follower lookup failed', { gameId: game.id, error })
+            return []
+        }
     }
 
     private async sendGameStartedEmail(game: Game): Promise<void> {
@@ -2979,11 +3163,7 @@ export class GameService {
         for (const player of game.players) {
             if (!player.userId) continue
             const user = await this.userService.getUser(player.userId)
-            if (
-                user &&
-                canHoldAuthenticatedSession(user) &&
-                receivesGameAndCompetitionEmail(user)
-            ) {
+            if (user && receivesGameEmail(user)) {
                 recipients.push(user)
             }
         }
@@ -3016,6 +3196,35 @@ export class GameService {
             game.activePlayerIds ?? [],
             DEFERRED_TURN_REMINDER_INDEX
         )
+    }
+
+    /**
+     * The acting Player is at the screen, so their reminder comes later, and restarts any older
+     * chain that would otherwise ping them about a turn they are already taking.
+     */
+    private async remindActivePlayers(
+        game: Game,
+        {
+            activePlayerIds,
+            alreadyActivePlayerIds,
+            actingPlayerId
+        }: { activePlayerIds: string[]; alreadyActivePlayerIds: string[]; actingPlayerId?: string }
+    ): Promise<void> {
+        await this.scheduleTurnNotifications(
+            game,
+            activePlayerIds.filter(
+                (playerId) =>
+                    playerId !== actingPlayerId && !alreadyActivePlayerIds.includes(playerId)
+            ),
+            FIRST_TURN_REMINDER_INDEX
+        )
+        if (actingPlayerId !== undefined && activePlayerIds.includes(actingPlayerId)) {
+            await this.scheduleTurnNotifications(
+                game,
+                [actingPlayerId],
+                DEFERRED_TURN_REMINDER_INDEX
+            )
+        }
     }
 
     private async scheduleTurnNotifications(
@@ -3097,11 +3306,7 @@ export class GameService {
                     user: {
                         id: user.id
                     },
-                    game: {
-                        id: game.id,
-                        typeId: game.typeId,
-                        name: game.name
-                    }
+                    game: this.notificationGame(game)
                 }
             }
             const reminderIndex = turnReminderIndex(task)
@@ -3125,11 +3330,7 @@ export class GameService {
                 user: {
                     id: user.id
                 },
-                game: {
-                    id: game.id,
-                    typeId: game.typeId,
-                    name: game.name
-                },
+                game: this.notificationGame(game),
                 owner: {
                     id: owner.id,
                     username: owner.username
@@ -3154,7 +3355,7 @@ export class GameService {
                 action: UserNotificationAction.PlayerVoteRequested,
                 data: {
                     user: { id: player.userId },
-                    game: { id: game.id, typeId: game.typeId, name: game.name },
+                    game: this.notificationGame(game),
                     initiator: { id: initiator.id, name: initiator.name },
                     kind: vote.kind
                 }
@@ -3163,12 +3364,35 @@ export class GameService {
         }
     }
 
+    private async notifyUndoVoteDeclined(
+        game: Game,
+        vote: PlayerVote,
+        decliner: Player
+    ): Promise<void> {
+        const initiator = this.findPlayerByPlayerId(game, vote.initiatorPlayerId)
+        assertExists(initiator, 'Vote initiator is not a player')
+        if (!initiator.userId) {
+            return
+        }
+        const notification: UndoVoteDeclinedNotification = {
+            id: nanoid(),
+            type: NotificationCategory.User,
+            action: UserNotificationAction.UndoVoteDeclined,
+            data: {
+                user: { id: initiator.userId },
+                game: this.notificationGame(game),
+                decliner: { id: decliner.id, name: decliner.name }
+            }
+        }
+        await this.notifyUser(notification)
+    }
+
     private async notifySeatHolders(
         game: Game,
         formerHolder: SeatHolder,
         newHolder: SeatHolder
     ): Promise<void> {
-        const gameSummary = { id: game.id, typeId: game.typeId, name: game.name }
+        const gameSummary = this.notificationGame(game)
         const tookOver: TookOverSeatNotification = {
             id: nanoid(),
             type: NotificationCategory.User,
@@ -3206,15 +3430,42 @@ export class GameService {
                     user: {
                         id: player.userId
                     },
-                    game: {
-                        id: game.id,
-                        typeId: game.typeId,
-                        name: game.name
-                    }
+                    game: this.notificationGame(game)
                 }
             }
             await this.notifyUser(notification)
         }
+    }
+
+    private notificationGame(game: Game): Pick<Game, 'id' | 'typeId' | 'name'> {
+        return { id: game.id, typeId: game.typeId, name: game.name }
+    }
+
+    private async notifyGameStartable(game: Game): Promise<void> {
+        const notification: GameStartableNotification = {
+            id: nanoid(),
+            type: NotificationCategory.User,
+            action: UserNotificationAction.GameStartable,
+            data: {
+                user: { id: game.ownerId },
+                game: this.notificationGame(game),
+                joined: joinedSeats(game)
+            }
+        }
+        await this.notifyUser(notification)
+    }
+
+    private async notifyStartedWithoutYou(userId: string, game: Game): Promise<void> {
+        const notification: StartedWithoutYouNotification = {
+            id: nanoid(),
+            type: NotificationCategory.User,
+            action: UserNotificationAction.StartedWithoutYou,
+            data: {
+                user: { id: userId },
+                game: this.notificationGame(game)
+            }
+        }
+        await this.notifyUser(notification)
     }
 
     private async notifyJoined(user: User, game: Game, player: Player): Promise<void> {
@@ -3226,11 +3477,7 @@ export class GameService {
                 user: {
                     id: game.ownerId
                 },
-                game: {
-                    id: game.id,
-                    typeId: game.typeId,
-                    name: game.name
-                },
+                game: this.notificationGame(game),
                 player: {
                     id: player.id,
                     name: player.name
@@ -3249,11 +3496,7 @@ export class GameService {
                 user: {
                     id: game.ownerId
                 },
-                game: {
-                    id: game.id,
-                    typeId: game.typeId,
-                    name: game.name
-                },
+                game: this.notificationGame(game),
                 player: {
                     id: player.id,
                     name: player.name
@@ -3270,7 +3513,8 @@ export class GameService {
         await this.notificationService.sendNotification({
             notification,
             topics: [topic],
-            channels: [NotificationDistributionMethod.UserDirect]
+            channels: [NotificationDistributionMethod.UserDirect],
+            locale: messageLocale(recipient)
         })
     }
 

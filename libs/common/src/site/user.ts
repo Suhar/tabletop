@@ -25,7 +25,13 @@ export enum ExternalAuthService {
     Discord = 'discord'
 }
 
-export function externalIdentityProvider(externalId: string): string {
+export function externalIdsByService(
+    user: Pick<User, 'externalIds'> | undefined
+): Map<string, string> {
+    return new Map(user?.externalIds.map((id) => [externalIdService(id), id]) ?? [])
+}
+
+function externalIdService(externalId: string): string {
     return externalId.split(':', 2)[0]
 }
 
@@ -83,6 +89,9 @@ export const DEFAULT_TURN_REMINDER_CHOICES: TurnReminderChoices = {
     repeat: 'twiceDaily'
 }
 
+export type LocaleTag = Type.Static<typeof LocaleTag>
+export const LocaleTag = Type.String({ pattern: '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$' })
+
 export type UserPreferences = Type.Static<typeof UserPreferences>
 export const UserPreferences = Type.Object({
     preventWebNotificationPrompt: Type.Boolean(),
@@ -92,7 +101,9 @@ export const UserPreferences = Type.Object({
     bgStatsEnabled: Type.Optional(Type.Boolean()),
     reminderHours: Type.Optional(ReminderHours),
     turnReminders: Type.Optional(TurnReminderChoices),
-    gameAndCompetitionEmails: Type.Optional(Type.Boolean())
+    gameAndCompetitionEmails: Type.Optional(Type.Boolean()),
+    locale: Type.Optional(LocaleTag),
+    shareTimeDifference: Type.Optional(Type.Boolean())
 })
 
 export function turnReminderChoices(preferences: UserPreferences | undefined): TurnReminderChoices {
@@ -115,6 +126,7 @@ export const User = Type.Object({
     emailVerified: Type.Optional(Type.Boolean()),
     sms: Type.Optional(Type.String()),
     timeZone: Type.Optional(Type.String()),
+    seenLocale: Type.Optional(LocaleTag),
     roles: Type.Array(Type.Enum(Role)),
     externalIds: Type.Array(Type.String()),
     preferences: Type.Optional(UserPreferences),
@@ -132,6 +144,12 @@ export function receivesGameAndCompetitionEmail<T extends Pick<User, 'email' | '
     return Boolean(user.email) && wantsGameAndCompetitionEmails(user.preferences)
 }
 
+export function receivesGameEmail<T extends Pick<User, 'status' | 'email' | 'preferences'>>(
+    user: T
+): user is T & { email: string } {
+    return canHoldAuthenticatedSession(user) && receivesGameAndCompetitionEmail(user)
+}
+
 export type UserCreateRequest = Type.Static<typeof UserCreateRequest>
 export const UserCreateRequest = Type.Evaluate(
     Type.Intersect(
@@ -139,7 +157,8 @@ export const UserCreateRequest = Type.Evaluate(
             Type.Required(Type.Pick(User, ['username', 'email'])),
             Type.Object({
                 password: Type.String(),
-                ageConfirmed: Type.Optional(Type.Literal(true))
+                ageConfirmed: Type.Optional(Type.Literal(true)),
+                seenLocale: Type.Optional(LocaleTag)
             })
         ],
         { additionalProperties: false }
@@ -183,6 +202,11 @@ export function isReservedUsername(username: string): boolean {
         .toLowerCase()
         .replace(/[^a-z]/g, '')
         .includes('deleted')
+}
+
+// Password sign-in also accepts an Email Address, so no newly chosen Username may contain "@".
+export function isEmailLikeUsername(username: string): boolean {
+    return username.includes('@')
 }
 
 export function deletedAccountRecord(
