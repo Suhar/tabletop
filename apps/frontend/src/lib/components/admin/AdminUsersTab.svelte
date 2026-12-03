@@ -125,7 +125,7 @@
     onerror={(message) => (error = message)}
     ondetails={(user) => {
         users = [user]
-        selected = user
+        onselect(user.id)
     }}
 />
 <form class="flex flex-wrap items-end gap-3" onsubmit={search}>

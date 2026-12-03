@@ -77,10 +77,10 @@ function playData(game: Game, title: GameMetadata = metadata): unknown {
 describe('BG Stats play links', () => {
     it('encodes the BGG identity and final scores without adding elapsed duration', () => {
         expect(playData(game())).toEqual({
-            sourceName: 'BoardTogether',
+            sourceName: 'SuharTabletop',
             sourcePlayId: bgStatsPlayId('play-1'),
             playDate: '2026-10-26 23:02:03',
-            location: 'BoardTogether',
+            location: 'SuharTabletop',
             game: {
                 name: 'Game & Title',
                 sourceGameId: 'test-title',

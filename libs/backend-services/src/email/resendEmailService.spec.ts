@@ -40,7 +40,7 @@ describe('ResendEmailService', () => {
         })
         const [payload] = send.mock.calls[0]
         const text = 'text' in payload ? payload.text : undefined
-        expect(text?.startsWith('BOARD TOGETHER\n\nReset your password')).toBe(true)
+        expect(text?.startsWith('SUHARTABLETOP\n\nReset your password')).toBe(true)
         expect(text).toContain('Your username\n\nPlayerOne')
         expect(text).toContain(
             'Reset password https://boardtogether.games/email/passwordReset/reset-token'
@@ -113,10 +113,10 @@ describe('ResendEmailService', () => {
             to: player
         })
         const [payload] = send.mock.calls[0]
-        expect(payload.subject).toBe('A message from Board Together')
+        expect(payload.subject).toBe('A message from SuharTabletop')
         expect(payload).not.toHaveProperty('replyTo')
         const text = 'text' in payload ? payload.text : undefined
-        expect(text).toContain('Open Board Together https://boardtogether.games')
+        expect(text).toContain('Open SuharTabletop https://boardtogether.games')
         expect(text).not.toContain('You can reply to this email.')
     })
 

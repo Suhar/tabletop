@@ -7,7 +7,7 @@ import type { StoredUser } from '../persistence/model/storedUser.js'
 import { AbandonedSignUps } from './abandonedSignUps.js'
 
 const now = new Date('2026-11-12T12:00:00Z')
-const fourDaysAgo = new Date('2026-11-08T12:00:00Z')
+const monthAgo = new Date('2026-10-12T12:00:00Z')
 const yesterday = new Date('2026-11-11T12:00:00Z')
 
 const account = (id: string, fields: Partial<StoredUser> = {}): StoredUser => ({
@@ -15,8 +15,8 @@ const account = (id: string, fields: Partial<StoredUser> = {}): StoredUser => ({
     status: UserStatus.Incomplete,
     roles: [Role.User],
     externalIds: [],
-    createdAt: fourDaysAgo,
-    updatedAt: fourDaysAgo,
+    createdAt: monthAgo,
+    updatedAt: monthAgo,
     ...fields
 })
 
@@ -55,12 +55,12 @@ function fixture({
 }
 
 describe('AbandonedSignUps', () => {
-    it('queues only Incomplete Accounts never activated and three days old', async () => {
+    it('queues only Incomplete Accounts never activated and thirty days old', async () => {
         const { signUps, tasks } = fixture({
             incomplete: [
                 account('old'),
                 account('recent', { createdAt: yesterday }),
-                account('once-active', { activatedAt: fourDaysAgo })
+                account('once-active', { activatedAt: monthAgo })
             ]
         })
 
