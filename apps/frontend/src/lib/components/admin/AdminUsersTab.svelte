@@ -1,4 +1,6 @@
 <script lang="ts">
+    import { goto } from '$app/navigation'
+    import { adminUsersPath } from '$lib/utils/adminPaths'
     import { LatestRequest } from '$lib/utils/latestRequest'
     import {
         ADMIN_ASSIGNABLE_ROLES,
@@ -123,10 +125,11 @@
 
 <AdminSignUpApprovals
     onerror={(message) => (error = message)}
-    ondetails={(user) => {
-        users = [user]
-        onselect(user.id)
-    }}
+    ondetails={(user) =>
+        void goto(adminUsersPath({ query: user.username ?? user.email ?? '', userId: user.id }), {
+            noScroll: true,
+            keepFocus: true
+        })}
 />
 <form class="flex flex-wrap items-end gap-3" onsubmit={search}>
     <label class="flex grow flex-col gap-1 text-sm sm:max-w-md">
