@@ -5,8 +5,10 @@ import {
     GamePace,
     GameStatus,
     PlayerStatus,
+    PlayerVoteKind,
     type Game,
-    type Player
+    type Player,
+    type UndoVote
 } from '@tabletop/common'
 import {
     filterSeriesGames,
@@ -17,10 +19,10 @@ import {
     parseSeriesFilter,
     pickerTitles,
     seatChoices,
+    seatDots,
     seriesFilterSearch,
     seriesPageView,
     shortTitleName,
-    takenSeats,
     titleGameCounts,
     widenFilterToShow,
     winnerText
@@ -214,12 +216,32 @@ describe('series games', () => {
         expect(seatChoices(games)).toEqual([3, 4])
     })
 
-    it('counts the seats already taken', () => {
-        expect(
-            takenSeats(
-                game('o', '1830', { players: [seat(0), seat(1, { status: PlayerStatus.Open })] })
-            )
-        ).toBe(1)
+    it('matches and offers every listed player count', () => {
+        const listed = game('l', '1846', {
+            players: [seat(0), seat(1), seat(2), seat(3), seat(4)],
+            playerCounts: [3, 5]
+        })
+        expect(seatChoices([listed])).toEqual([3, 5])
+        expect(gameMatchesFilter(listed, { view: 'lobby', titleIds: [], seats: 3 })).toBe(true)
+        expect(gameMatchesFilter(listed, { view: 'lobby', titleIds: [], seats: 4 })).toBe(false)
+    })
+})
+
+describe('seat dots', () => {
+    it('fills taken seats first and marks the seat ending each listed count', () => {
+        const open = { status: PlayerStatus.Open, userId: undefined, name: '' }
+        const listed = game('l', '1846', {
+            status: GameStatus.WaitingForPlayers,
+            players: [seat(0), seat(1, open), seat(2, open), seat(3), seat(4)],
+            playerCounts: [3, 5]
+        })
+        expect(seatDots(listed)).toEqual([
+            { taken: true, endsListedCount: false },
+            { taken: true, endsListedCount: false },
+            { taken: true, endsListedCount: true },
+            { taken: false, endsListedCount: false },
+            { taken: false, endsListedCount: true }
+        ])
     })
 })
 
@@ -240,6 +262,20 @@ describe('lobby entry', () => {
         expect(lobbyEntry(game('a', '1830'), 'u1')).toBe('yourTurn')
         expect(lobbyEntry(game('a', '1830'), 'u2')).toBe('enter')
         expect(lobbyEntry(game('a', '1830'), 'u9')).toBe('watch')
+    })
+
+    it('asks for an answer to an undo request before the turn', () => {
+        const vote: UndoVote = {
+            id: 'v',
+            kind: PlayerVoteKind.Undo,
+            initiatorPlayerId: 'p0',
+            targetActionId: 'a',
+            targetActionIndex: 0,
+            approvingPlayerIds: ['p0']
+        }
+        expect(lobbyEntry(game('a', '1830', { vote }), 'u1')).toBe('answerRequest')
+        expect(lobbyEntry(game('a', '1830', { vote }), 'u2')).toBe('answerRequest')
+        expect(lobbyEntry(game('a', '1830', { vote }), 'u0')).toBe('enter')
     })
 
     it('revisits a finished game', () => {

@@ -1,11 +1,23 @@
 <script lang="ts">
     import { LatestRequest } from '$lib/utils/latestRequest'
-    import { ADMIN_ASSIGNABLE_ROLES, Role, UserStatus, type User } from '@tabletop/common'
+    import {
+        ADMIN_ASSIGNABLE_ROLES,
+        Role,
+        UserStatus,
+        type Game,
+        type User
+    } from '@tabletop/common'
+    import { compareFollowedGames } from '$lib/utils/dashboardGames'
     import { getAppContext } from '$lib/stores/appContext.svelte'
     import AdminUserBan from './AdminUserBan.svelte'
     import AdminUserDelete from './AdminUserDelete.svelte'
+    import AdminUserEmail from './AdminUserEmail.svelte'
+    import AdminUserGames from './AdminUserGames.svelte'
+    import AdminUserLinkedAccounts from './AdminUserLinkedAccounts.svelte'
+    import AdminUserNotifications from './AdminUserNotifications.svelte'
     import AdminUserRoles from './AdminUserRoles.svelte'
     import AdminUserUsername from './AdminUserUsername.svelte'
+    import AdminTimeDifferenceNotice from './AdminTimeDifferenceNotice.svelte'
 
     const { api } = getAppContext()
     const roleLabels: Record<Role, string> = {
@@ -22,25 +34,78 @@
         [UserStatus.Deleted]: 'deleted'
     }
 
-    let query = $state('')
+    let {
+        query: searchedQuery,
+        userId,
+        onsearch,
+        onselect
+    }: {
+        query: string
+        userId: string
+        onsearch: (query: string) => void
+        onselect: (userId: string) => void
+    } = $props()
+
+    let query = $derived(searchedQuery)
     let users = $state<User[]>([])
-    let selected = $state<User>()
+    const selected = $derived(users.find((user) => user.id === userId))
     let busy = $state(false)
     let searched = $state(false)
     let error = $state('')
     const requests = new LatestRequest()
 
-    async function search(event: SubmitEvent) {
-        event.preventDefault()
-        const current = requests.begin()
-        busy = true
-        error = ''
+    const selectedId = $derived(selected?.id)
+    let games = $state<Game[]>([])
+    let gamesBusy = $state(false)
+    let gamesError = $state('')
+    const gameRequests = new LatestRequest()
+
+    $effect(() => {
+        void load(searchedQuery)
+    })
+
+    $effect(() => {
+        if (selectedId) void loadGames(selectedId)
+    })
+
+    async function loadGames(selectedUserId: string) {
+        const current = gameRequests.begin()
+        games = []
+        gamesError = ''
+        gamesBusy = true
         try {
-            const results = await api.searchUsers(query)
+            const results = await api.getUserGamesAsAdministrator(selectedUserId)
+            if (current()) games = results.toSorted(compareFollowedGames)
+        } catch (failure) {
+            if (current())
+                gamesError = failure instanceof Error ? failure.message : 'Could not load games'
+        } finally {
+            if (current()) gamesBusy = false
+        }
+    }
+
+    function search(event: SubmitEvent) {
+        event.preventDefault()
+        const next = query.trim()
+        if (next === searchedQuery) void load(next)
+        else onsearch(next)
+    }
+
+    async function load(searchQuery: string) {
+        const current = requests.begin()
+        error = ''
+        const searching = searchQuery !== ''
+        busy = searching
+        if (!searching) {
+            users = []
+            searched = false
+            return
+        }
+        try {
+            const results = await api.searchUsers(searchQuery)
             if (!current()) return
             users = results
             searched = true
-            selected = results.find((user) => user.id === selected?.id)
         } catch (failure) {
             if (current())
                 error = failure instanceof Error ? failure.message : 'Could not search users'
@@ -51,7 +116,6 @@
 
     function replaceUser(updated: User) {
         users = users.map((user) => (user.id === updated.id ? updated : user))
-        selected = updated
     }
 </script>
 
@@ -88,7 +152,7 @@
                         <button
                             type="button"
                             aria-pressed={selected?.id === user.id}
-                            onclick={() => (selected = user)}
+                            onclick={() => onselect(user.id)}
                             class="flex w-full flex-col gap-0.5 px-4 py-3 text-left hover:bg-gray-50 aria-pressed:bg-blue-50 dark:hover:bg-gray-800/60 dark:aria-pressed:bg-blue-900/30"
                         >
                             <span class="font-medium">{user.username ?? user.id}</span>
@@ -112,9 +176,19 @@
                     {roleLabels}
                     onsaved={replaceUser}
                 />
+                <AdminUserLinkedAccounts user={selected} />
+                <AdminUserNotifications user={selected} />
+                {#key selected.id}<AdminUserEmail user={selected} {games} />{/key}
                 <AdminUserBan user={selected} onsaved={replaceUser} />
             {/if}
             <AdminUserDelete user={selected} onsaved={replaceUser} />
         </div>
     {/if}
 </div>
+{#if selected}
+    <div class="mt-5">
+        <AdminUserGames user={selected} {games} busy={gamesBusy} error={gamesError} />
+    </div>
+{/if}
+
+<AdminTimeDifferenceNotice />

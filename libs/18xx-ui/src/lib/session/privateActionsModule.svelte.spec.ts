@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import type { TrainPurchaseDetails } from '@tabletop/18xx'
 import {
     PrivateActionsModule,
     type PrivateActionsSession,
@@ -8,7 +9,7 @@ import { singleChoice } from './stagedSelection.svelte.js'
 import type {
     CompanyDecision,
     PrivateTileOption,
-    PrivateTokenOption
+    PrivateTrainOption
 } from './companyDecisionsModule.svelte.js'
 import { testSession } from './moduleTestSession.js'
 
@@ -22,7 +23,7 @@ function privateActions(
     exchangeOptions: { playerId: string; privateCompanyId: string; certificateId: string }[] = [],
     titlePowers: TitlePrivatePower[] = [],
     offered?: { privateCompanyId: string; playerId: string },
-    privateTokenOptions: PrivateTokenOption[] = []
+    privateTrainOptions: PrivateTrainOption[] = []
 ) {
     let trackSelected = false
     let trackCleared = 0
@@ -32,9 +33,7 @@ function privateActions(
             { ...power, details: tileDetails },
             { ...power, details: tileDetails }
         ]),
-        privateTrainOptions: [],
-        privateMarkerOptions: [],
-        privateTokenOptions
+        privateTrainOptions
     }
     const track = {
         undo: () => {
@@ -132,13 +131,22 @@ describe('PrivateActionsModule', () => {
     })
 
     it('waits for a manual choice between a tile power and a station power', () => {
-        const { module } = privateActions([Alpha], {}, {}, [], [], undefined, [
-            {
-                ...Beta,
-                companyId: 'R',
-                position: { locationId: 'A12', nodeId: 'city', slot: 0 }
-            }
-        ])
+        const { module } = privateActions(
+            [Alpha],
+            {},
+            {},
+            [],
+            [
+                {
+                    ...Beta,
+                    kind: 'location',
+                    label: 'Beta: station',
+                    prompt: 'Choose a city',
+                    locationIds: ['A12'],
+                    choose: async () => {}
+                }
+            ]
+        )
         module.choosePowers()
         expect(module.trackPowerSelection).toBeUndefined()
         module.chooseTrackPower(Alpha)
@@ -211,6 +219,7 @@ describe('PrivateActionsModule', () => {
             prompt: 'Lay Beta',
             construction: {
                 choices: () => [],
+                hasChoice: () => false,
                 canReach: () => false,
                 evaluate: () => ({ reason: 'none' }),
                 inventoryAfter: () => ({ placements: [] }) as never,
@@ -275,6 +284,28 @@ describe('PrivateActionsModule', () => {
         expect(module.selection).toBeUndefined()
         expect(module.trackPowerSelection).toBeUndefined()
         expect(module.undo()).toBe(false)
+    })
+
+    it('offers a train private from its Use, which opens the powers list', () => {
+        const train = { privateCompanyId: 'OP', details: {} as TrainPurchaseDetails }
+        const { module } = privateActions([Alpha], {}, {}, [], [], undefined, [train])
+        const listed = { privateCompanyId: 'OP', playerId: 'alex', kind: 'listed' as const }
+        expect(module.powersFor('OP')).toEqual([listed])
+        expect(module.powersFor('alpha')).toEqual([Alpha])
+        expect(module.isChosen(listed)).toBe(false)
+        module.startPower(listed)
+        expect(module.selection).toBe('powers')
+        expect(module.trackPowerSelection).toBeUndefined()
+        expect(module.isChosen(listed)).toBe(true)
+        module.startPower(listed)
+        expect(module.undo()).toBe(true)
+        expect(module.selection).toBeUndefined()
+    })
+
+    it('offers one Use for a private with a tile power and buttons of its own', () => {
+        const train = { privateCompanyId: 'alpha', details: {} as TrainPurchaseDetails }
+        const { module } = privateActions([Alpha], {}, {}, [], [], undefined, [train])
+        expect(module.powersFor('alpha')).toEqual([Alpha])
     })
 
     it('closing leaves private actions and drops their track and company choices', () => {

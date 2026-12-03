@@ -12,6 +12,7 @@ import {
 } from '@tabletop/common'
 import {
     ActionType,
+    AutoJumpRule,
     Capture,
     isPlaceMarble,
     PlaceMarble,
@@ -36,8 +37,6 @@ export type MoveInterrupter = {
     interrupt(): void
     // Lands it and drops the rest of its replay: another state is being shown.
     abandon(): void
-    // Called as a newly published state replaces the one on screen.
-    replacingShown(): void
 }
 
 type SessionOptions = ConstructorParameters<
@@ -86,11 +85,10 @@ export class ZertzGameSession extends GameSession<ZertzGameState, HydratedZertzG
         boardNotation(this.view.frame(this.gameState.setup).positions, this.view)
     )
 
-    // Shown to a seated player while the game lasts, unless it was created with auto-jump for both.
     showsAutoJump: boolean = $derived(
         this.myPlayer !== undefined &&
             this.gameState.result === undefined &&
-            this.gameState.autoJumpForAll !== true
+            this.gameState.autoJumpRule === AutoJumpRule.Optional
     )
     autoJump: boolean = $derived.by(() => {
         const playerId = this.myPlayer?.id
@@ -244,7 +242,6 @@ export class ZertzGameSession extends GameSession<ZertzGameState, HydratedZertzG
 
     override beforeNewState({ kind }: PresentedTransition): void {
         this.changedByPlayer = false
-        this.moveInterrupter?.replacingShown()
         if (kind === 'view-switch') this.moveInterrupter?.abandon()
         const incoming = this.presentingState
         const move = kind === 'undo' && incoming ? this.restagedMove(incoming) : undefined

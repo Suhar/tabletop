@@ -1,6 +1,7 @@
 <script lang="ts">
     import { controllingOwner, type Train } from '@tabletop/18xx'
     import type { EighteenXXSessionView } from '../session/eighteenXXSession.svelte.js'
+    import { inDepotOrder } from '../trains/trainOrder.js'
     import CompanyToken from '../tokens/CompanyToken.svelte'
     import TrainBadge from '../trains/TrainBadge.svelte'
     import { labelledTrainName } from '../trains/labelledTrainName.js'
@@ -113,7 +114,7 @@
                         : change.continuation.machineState}.{:else}Then the operating round ends.{/if}
             </p>
             <div class="choices">
-                {#each session.discard.trains as train (train.id)}<button
+                {#each inDepotOrder(session.trainDepot, session.discard.trains) as train (train.id)}<button
                         class="train"
                         aria-label={`Discard ${markedTrainName(train)}`}
                         disabled={!session.discard.canDiscard}

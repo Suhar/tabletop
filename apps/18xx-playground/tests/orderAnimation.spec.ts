@@ -1,8 +1,10 @@
 import { test, expect } from '@playwright/test'
+import { startInEarlierPanes } from './earlierPanes.js'
 
 test('player order moves when navigating between recorded turn orders', async ({ page }) => {
     test.setTimeout(60000)
     await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await startInEarlierPanes(page)
     await page.goto('/table')
     await page.getByLabel('Position', { exact: true }).selectOption('finished')
     await page.getByRole('tab', { name: 'Players', exact: true }).click()
@@ -18,7 +20,7 @@ test('player order moves when navigating between recorded turn orders', async ({
             return animate.apply(this, args)
         }
     })
-    await page.getByRole('button', { name: 'goto my last turn', exact: true }).click()
+    await page.getByRole('button', { name: 'go to beginning', exact: true }).click()
     const forward = page.getByRole('button', { name: 'step forwards', exact: true })
     let changed = false
     for (let step = 0; step < 180 && !changed; step++) {

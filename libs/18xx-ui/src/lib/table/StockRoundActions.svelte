@@ -1,8 +1,7 @@
 <script lang="ts">
-    import StartChoice from '../stock/StartChoice.svelte'
+    import CompanyStartChoices from '../stock/CompanyStartChoices.svelte'
     import CertificateCount from '../stock/CertificateCount.svelte'
     import { cashText, optionalMoney } from '../presentation/money.js'
-    import { marketSpaceColor, marketZone } from '../stock/marketColors.js'
     import { assertExists } from '@tabletop/common'
     import { chainSidewaysScroll } from '@tabletop/frontend-components'
     import { cashOwnedBy, getCompany, sharesOwned, sameOwner, type Owner } from '@tabletop/18xx'
@@ -104,9 +103,7 @@
                           ? 'Available Sales'
                           : menu === 'start' || menu === 'auction'
                             ? 'Available Companies'
-                            : menu === 'privates'
-                              ? 'Players’ Privates'
-                              : 'Available Exchanges'}</span
+                            : 'Players’ Privates'}</span
                 >
             </div>
             {#if (menu === 'buy' && buyers.length > 1) || (menu === 'start' && startBuyers.length > 1)}
@@ -129,12 +126,7 @@
                     </SlidingToggle>
                 </div>
             {/if}
-            <div
-                class="choices"
-                class:buy-choices={menu === 'buy'}
-                class:exchange-list={menu === 'exchange'}
-                {@attach chainSidewaysScroll}
-            >
+            <div class="choices" class:buy-choices={menu === 'buy'} {@attach chainSidewaysScroll}>
                 {#if menu === 'buy'}
                     {#each purchaseCompanies as company (company.id)}
                         {@const ownership = companyOwnership(session.gameState, company.id)}
@@ -230,6 +222,32 @@
                             {/if}
                         </div>
                     {/each}
+                    {#if session.stock.menuBuyer?.kind !== 'company'}
+                        {#each session.stock.privatePurchases as trade (trade.privateCompanyId)}
+                            {@const name = session.actionCompanyName(trade.privateCompanyId)}
+                            <div class="share-offer">
+                                <div class="share-pill" aria-label={name}>
+                                    <div class="share-identity">
+                                        <span class="private-name">{name}</span>
+                                        <span class="share-value">{money(trade.price)}</span>
+                                    </div>
+                                    {#if trade.note}<div class="float-band">{trade.note}</div>{/if}
+                                    <div class="share-sources">
+                                        <button
+                                            class="share-source"
+                                            {disabled}
+                                            aria-label={`Buy ${name} from the bank for ${money(trade.price)}`}
+                                            data-purchase-private={trade.privateCompanyId}
+                                            onclick={() => void session.stock.tradePrivate(trade)}
+                                        >
+                                            <span class="source-label">Bank</span>
+                                            <small>Private</small>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        {/each}
+                    {/if}
                 {:else if menu === 'start'}
                     <div class="start-selection">
                         <div class="choices start-choices">
@@ -247,139 +265,7 @@
                                 </button>
                             {/each}
                         </div>
-                        {#if session.stock.selectedStartCompany && session.stock.awaitingStartHome}
-                            <p class="start-home">
-                                Choose a highlighted city on the map for {session.actionCompanyName(
-                                    session.stock.selectedStartCompany.companyId
-                                )}’s home.
-                            </p>
-                        {:else if session.stock.selectedStartCompany}
-                            {@const sharesToFloat = session.sharesToFloat(
-                                session.stock.selectedStartCompany.companyId
-                            )}
-                            {@const home = session.stock.selectedStartHomeChoice}
-                            {#if home}
-                                <p class="start-home">
-                                    Home: {session.placeName(home.locationId)}, {money(home.cost)} from
-                                    its treasury
-                                </p>
-                            {/if}
-                            {#each session.presentation.startNotes?.(session.gameState, session.stock.selectedStartCompany.companyId) ?? [] as note (note)}<p
-                                    class="start-home"
-                                >
-                                    {note}
-                                </p>{/each}
-                            {#if session.stock.startSizes.length > 1}
-                                <div
-                                    class="choices start-size-choices"
-                                    role="group"
-                                    aria-label="Shares to buy"
-                                >
-                                    {#each session.stock.startSizes as size (size.extra)}
-                                        <button
-                                            class="start-size"
-                                            {disabled}
-                                            aria-pressed={session.stock
-                                                .selectedExtraStartCertificates === size.extra}
-                                            data-start-extra={size.extra}
-                                            onclick={() =>
-                                                session.stock.chooseExtraStartCertificates(
-                                                    size.extra
-                                                )}>{size.percent}%</button
-                                        >
-                                    {/each}
-                                </div>
-                            {/if}
-                            {#if session.stock.presidentShareSizes.length}
-                                <div
-                                    class="choices start-size-choices"
-                                    role="group"
-                                    aria-label={session.terms.presidentCertificate}
-                                >
-                                    {#each session.stock.presidentShareSizes as size (size.shares)}
-                                        <button
-                                            class="start-size"
-                                            {disabled}
-                                            aria-pressed={session.stock.selectedPresidentShares ===
-                                                size.shares}
-                                            data-president-shares={size.shares}
-                                            onclick={() =>
-                                                session.stock.chooseStartPresidentShares(
-                                                    size.shares
-                                                )}>{size.percent}%</button
-                                        >
-                                    {/each}
-                                </div>
-                            {/if}
-                            <div class="choices par-choices">
-                                {#each session.stock.selectedStartPrices as price (price.marketSpaceId)}
-                                    {#if price.result.details}
-                                        {@const space = session.stockMarketChart.space(
-                                            price.marketSpaceId
-                                        )}
-                                        {@const zone = marketZone(
-                                            session.presentation.marketZones,
-                                            space.color
-                                        )}
-                                        <button
-                                            class="par-choice"
-                                            class:recessed={zone?.fill?.kind === 'recessed'}
-                                            {disabled}
-                                            style:background={marketSpaceColor(space.color, zone)}
-                                            data-start-price={price.result.details.parPrice}
-                                            aria-pressed={session.stock.startOptionChoices.length
-                                                ? session.stock.start.value('marketSpaceId') ===
-                                                  price.marketSpaceId
-                                                : undefined}
-                                            onclick={() =>
-                                                void session.stock.chooseStartPrice(
-                                                    price.marketSpaceId
-                                                )}
-                                        >
-                                            <span class="par-value"
-                                                >{price.result.details.parPrice}</span
-                                            >
-                                            <small
-                                                >Cost {money(
-                                                    session.stock.startCost(price.result.details)
-                                                )}</small
-                                            >
-                                            {#if sharesToFloat !== undefined}
-                                                <small class="float-cost"
-                                                    >{money(
-                                                        sharesToFloat *
-                                                            price.result.details.parPrice
-                                                    )} to float</small
-                                                >
-                                            {/if}
-                                        </button>
-                                    {/if}
-                                {/each}
-                            </div>
-                            {#if session.stock.startOptionChoices.length}
-                                {#each session.stock.startOptionChoices as choice (choice.id)}
-                                    {@const spaceId = session.stock.start.value('marketSpaceId')}
-                                    <StartChoice
-                                        {choice}
-                                        spaces={spaceId
-                                            ? session.presentation.startChoiceSpaces?.(
-                                                  session.gameState,
-                                                  choice.id,
-                                                  spaceId
-                                              )
-                                            : undefined}
-                                        stations={session.mapView.stations}
-                                        selected={session.stock.selectedStartOptions[choice.id]}
-                                        {disabled}
-                                        onChoose={(optionId) =>
-                                            void session.stock.chooseStartOption(
-                                                choice.id,
-                                                optionId
-                                            )}
-                                    />
-                                {/each}
-                            {/if}
-                        {/if}
+                        <CompanyStartChoices {session} {disabled} />
                     </div>
                 {:else if menu === 'auction'}
                     <CompanyAuctionOpening {session} />
@@ -437,6 +323,22 @@
                                     >
                                 </button>
                             {/each}
+                            {#each session.stock.privateSales as trade (trade.privateCompanyId)}
+                                {@const name = session.actionCompanyName(trade.privateCompanyId)}
+                                <button
+                                    class="share-identity sale-company"
+                                    {disabled}
+                                    aria-label={`Sell ${name} to the bank for ${money(trade.price)}`}
+                                    data-sale-private={trade.privateCompanyId}
+                                    onclick={() => {
+                                        session.stock.cancel()
+                                        void session.stock.tradePrivate(trade)
+                                    }}
+                                >
+                                    <span class="private-name">{name}</span>
+                                    <span class="share-value">{money(trade.price)}</span>
+                                </button>
+                            {/each}
                         </div>
                         {#if session.stock.selectedSaleCompany}
                             <div class="quantity-heading">HOW MANY</div>
@@ -472,32 +374,15 @@
                             </div>
                         {/if}
                     </div>
-                {:else if menu === 'exchange'}
-                    {#each session.privates.exchangeOptions as offer, index (index)}
-                        {@const company = session.privates.exchangeCompany(offer.certificateId)}
-                        <button
-                            class="exchange-choice"
-                            aria-label={`Exchange ${session.actionCompanyName(offer.privateCompanyId)} for ${session.actionCompanyName(company.id)}`}
-                            {disabled}
-                            onclick={() => void session.privates.exchange(offer)}
-                        >
-                            <span class="exchange-private"
-                                >{session.actionCompanyName(offer.privateCompanyId)}</span
-                            >
-                            <span class="exchange-arrow" aria-hidden="true">→</span>
-                            <span class="exchange-company">
-                                <CompanyToken
-                                    appearance={session.mapView.stations[company.id]}
-                                    size={28}
-                                />
-                            </span>
-                        </button>{/each}
                 {:else if menu === 'privates'}
                     <PrivatePurchaseOffers {session} {disabled} />
                 {/if}
             </div>
         {:else}
             <div class="heading available-shares idle-prompt">Choose an action above</div>
+            <p class="idle-hint">
+                You can also click a company card, or shares in the spreadsheet.
+            </p>
         {/if}
     </div>
     {#if session.stock.turnSales.length}
@@ -547,40 +432,6 @@
             margin-top: 0;
         }
     }
-    .choices.exchange-list {
-        flex-direction: column;
-        align-items: stretch;
-        width: fit-content;
-        max-width: 100%;
-        margin-inline: auto;
-        gap: 4px;
-    }
-    button.exchange-choice {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        padding: 4px 8px;
-        border: 0;
-        background: var(--rail-surface-raised, #eee6da);
-        text-align: left;
-    }
-    button.exchange-choice:hover:not(:disabled) {
-        background: var(--rail-surface-selected, #dfd1be);
-        color: var(--rail-text, #352b21);
-    }
-    .exchange-private {
-        flex: 1;
-        font-weight: 400;
-    }
-    .exchange-arrow {
-        color: var(--rail-muted, #95816a);
-        font-size: 16px;
-    }
-    .exchange-company {
-        display: flex;
-        align-items: center;
-        flex-shrink: 0;
-    }
     .share-offer {
         flex: none;
         display: flex;
@@ -624,7 +475,7 @@
     .float-band {
         padding: 3px 6px;
         background: var(--rail-solid, #493b2b);
-        color: #fff8e9;
+        color: var(--rail-solid-text, #fff8e9);
         font-size: 10px;
         line-height: 12px;
         text-align: center;
@@ -671,6 +522,10 @@
         font-size: 30px;
         line-height: 30px;
         font-variant-numeric: tabular-nums;
+    }
+    .private-name {
+        font-size: 13px;
+        white-space: nowrap;
     }
     button.sale-company {
         font-size: 15px;
@@ -797,51 +652,6 @@
         opacity: 0.8;
         filter: none;
     }
-    button.start-size {
-        min-width: 56px;
-        font-variant-numeric: tabular-nums;
-    }
-    button.start-size[aria-pressed='true'] {
-        box-shadow: 0 0 0 2px var(--rail-focus, #8c7050);
-    }
-    button.par-choice {
-        color: #39352f;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 2px;
-        padding: 5px 10px;
-        border-color: var(--rail-shadow, #00000026);
-    }
-    .par-choice small {
-        color: #39352f;
-    }
-    .par-choice .float-cost {
-        font-weight: 700;
-    }
-    button.par-choice.recessed,
-    .par-choice.recessed small {
-        color: var(--rail-text, #39352f);
-    }
-    button.par-choice:hover:not(:disabled) {
-        filter: brightness(0.95);
-    }
-    /* A price held while the title's choices are made: ringed, the others faded. */
-    button.par-choice[aria-pressed='true'] {
-        box-shadow: 0 0 0 2px var(--rail-focus, #8c7050);
-    }
-    .par-choices:has([aria-pressed='true']) button.par-choice[aria-pressed='false'] {
-        opacity: 0.4;
-    }
-    .par-choices:has([aria-pressed='true'])
-        button.par-choice[aria-pressed='false']:hover:not(:disabled) {
-        opacity: 0.8;
-    }
-    .par-value {
-        font-size: 24px;
-        line-height: 26px;
-        font-variant-numeric: tabular-nums;
-    }
     button.start-company-choice {
         min-width: 0;
         padding: 3px;
@@ -881,6 +691,13 @@
     }
     .heading.idle-prompt {
         margin-bottom: 0;
+    }
+    .idle-hint {
+        margin: 6px 0 0;
+        color: var(--rail-muted, #887969);
+        font-size: 12px;
+        text-align: center;
+        text-wrap: balance;
     }
     .owner-cash {
         margin-left: 5px;
