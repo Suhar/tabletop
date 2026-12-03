@@ -949,6 +949,7 @@
         .cowbell {
             display: none;
         }
+    }
     .my-games-label {
         white-space: nowrap;
     }
