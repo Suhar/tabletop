@@ -21,6 +21,7 @@ import type { TileSymbolName } from '../tiles/tileSymbols.js'
 import type { TerrainIconName } from '../maps/terrainIcons.js'
 import type { HistoryMapPlacement } from '../maps/historicalMap.js'
 import type { LocationMarkerArt } from '../maps/stationPresentation.js'
+import type { BankLot } from '../bank/bankLots.js'
 
 export type PrivateTokenPresentation =
     | { companyId: string }
@@ -69,7 +70,7 @@ export type LoanTerms = {
     repay: string
     /** What happened when the treasury could not pay the interest; liquidation unless given. */
     interestDefault?: string
-    /** The rate never changes and every company may borrow, so the game information omits both. */
+    /** The rate never changes and every company may borrow, so the table names neither. */
     fixedTerms?: true
 }
 /** A right or marker a company holds, shown beside its trains, such as access to coal fields. */
@@ -173,6 +174,13 @@ export type MarketMarker = {
     color: string
 }
 
+/** One of several markets on a title's chart, drawn under its name and apart from the one above. */
+export type MarketSection = {
+    /** The section's first chart row; it runs to the next section's. */
+    row: number
+    name: string
+}
+
 /** What the companies tab shows of companies no one has started. */
 export type UnstartedCompanies<State extends GameState = EighteenXXState> = {
     /** Whether the company could be started in this phase. */
@@ -257,6 +265,11 @@ export type TitlePresentation<State extends GameState = EighteenXXState> = {
      * where the title names nothing.
      */
     runBonusName?: string
+    /**
+     * What a lay costs beside its terrain is called, as 1828's extra tile or 18RoyalGorge's
+     * steel; "tile fee" where the title names nothing.
+     */
+    layChargeName?: string
     /** What the revenue a company may decide apart from the rest is called, as 1822's permanent train's. */
     separateEarningsName?: string
     privatePurchaseLabel?: string
@@ -265,6 +278,8 @@ export type TitlePresentation<State extends GameState = EighteenXXState> = {
     privatePurchaseEmpty?: string
     privateTilePrompts?: Readonly<Record<string, string>>
     privateTokens?: Readonly<Record<string, PrivateTokenPresentation>>
+    /** The colour each private's card prints in, as 1839's yellow to red, which tints its header. */
+    privateColors?: Readonly<Record<string, string>>
     /** Lists minor companies a player owns among their privates, as 1846 sells them in its draft. */
     minorsAsPrivates?: true
     operatingSteps?: readonly TitleOperatingStep<State>[]
@@ -324,10 +339,21 @@ export type TitlePresentation<State extends GameState = EighteenXXState> = {
     /** Facts of the title's own about a player, such as a loan they owe, shown beside their cash. */
     playerFacts?(state: State, playerId: string): readonly TitleFact[]
     /**
+     * The word on the card of a player who has left the game, where it is not Bankrupt, as
+     * 1839's Conceded.
+     */
+    playerLeftStatus?(state: State, playerId: string): string | undefined
+    /**
      * The companies tab's switch to show companies no one has started beside the started ones,
      * for titles where players weigh what is still to come; no switch unless given.
      */
     unstartedCompanies?: UnstartedCompanies<State>
+    /**
+     * For a title without ``unstartedCompanies``, whether a company its rules give start prices
+     * is on offer to every player, such as 1822's majors only once concessions no longer start
+     * them (§3.4.4), or TOP's only into an open tranche.
+     */
+    startOnOffer?(state: State, companyId: string): boolean
     /** Facts of the title's own about a company, such as its size or interest due. */
     companyFacts?(state: State, companyId: string): readonly TitleFact[]
     companyMarks?(state: State, companyId: string): readonly CompanyMark[]
@@ -372,8 +398,25 @@ export type TitlePresentation<State extends GameState = EighteenXXState> = {
      * does not follow from its network, as 1828's C&P pays only for a run through its new tile.
      */
     projectsRun?(companyId: string): boolean
+    /**
+     * The income a private shows in place of what the bank pays it, such as the ƒ100 a round
+     * 1839's Rotterdamsche Handelsvereeniging costs its owner, shown as −ƒ100. Display only.
+     */
+    privateIncomeShown?(state: State, privateCompanyId: string): number | undefined
     /** A word for an open private's state in place of its income, such as Flipped. */
     privateStatus?(state: State, privateCompanyId: string): string | undefined
+    /**
+     * Why a private no one holds is not for sale, said in place of "Not sold", as 1839's
+     * Rotterdamsche Handelsvereeniging, which Crédit Mobilier becomes.
+     */
+    privateOffSale?(state: State, privateCompanyId: string): string | undefined
+    /**
+     * What the bank sells outside the family's auctions and bid boxes, as 1860's initial auction
+     * and the privates sold back to its bank.
+     */
+    bankLots?(state: State): readonly Pick<BankLot, 'id' | 'price'>[]
+    /** What the Bank tab lists a lot under, where it is no private or minor. */
+    bankLotHeading?(lotId: string): string | undefined
     /**
      * What a private company keeps on its own charter, said under its name on the card of the
      * player or company that holds it, as 1822's tax haven holds shares and money.
@@ -411,6 +454,8 @@ export type TitlePresentation<State extends GameState = EighteenXXState> = {
     marketCell?: MarketCellDimensions
     /** The columns that start a new line of a long market, each line drawn below the last. */
     marketWraps?: readonly number[]
+    /** The markets of a title that has more than one, such as 1839's of majors and of locals. */
+    marketSections?: readonly MarketSection[]
     /** Markers of the title's own on the stock market, beside the companies' tokens. */
     marketMarkers?(state: State): readonly MarketMarker[]
     /**

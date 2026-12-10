@@ -7,6 +7,7 @@ import {
     liftedPrivateBlocks,
     type CompanyAuctionState,
     type EighteenXXState,
+    type HexReservation,
     type PrivateRules,
     type StationState,
     type TileFace
@@ -24,6 +25,7 @@ import {
     withStateMarkers,
     type MapViewDefinition
 } from '../maps/stationPresentation.js'
+import { shownReservations } from '../maps/shownReservations.js'
 import type { ModuleSession } from './moduleSession.js'
 import {
     ClassicTileAppearance,
@@ -80,6 +82,8 @@ type Track = Pick<
     | 'locationIds'
     | 'selectLocation'
     | 'rotatePreview'
+    | 'stationCityChoice'
+    | 'moveStationsTo'
 >
 type Stations = Pick<
     StationsModule<StationsState>,
@@ -117,7 +121,12 @@ export class MapModule {
         private readonly routes: Routes,
         private readonly homeOffers: readonly HomeOffer[],
         private readonly plan: Plan,
-        private readonly displayState: () => MapState = () => session.state
+        private readonly displayState: () => MapState = () => session.state,
+        /**
+         * Home hexes shown reserved beyond the state's: picked for a start or a title's choice, or
+         * left by a title's rules as a company's only place.
+         */
+        private readonly pickedHomeHexes: () => readonly HexReservation[] = () => []
     ) {}
 
     /**
@@ -229,10 +238,34 @@ export class MapModule {
             ? stationMapTokens(this.stations.displayState, this.view())
             : this.tokens
     })
+    private displayedMap = $derived.by(() => ({
+        ...this.displayedStationState,
+        tileInventory: this.displayedTileInventory
+    }))
+    /** Where a company without a station on the map belongs. */
+    homes = $derived.by(() => {
+        const state = this.stations.displayState
+        return shownReservations(state.stationReservations, this.view(), state)
+    })
+    private mapWithPickedHomes = $derived.by(() => {
+        const map = this.displayedMap
+        const held = map.hexReservations ?? []
+        // A preview of the start may already hold them.
+        const picked = this.pickedHomeHexes().filter(
+            (home) =>
+                !held.some(
+                    (reservation) =>
+                        reservation.companyId === home.companyId &&
+                        reservation.locationId === home.locationId
+                )
+        )
+        if (!picked.length) return map
+        return { ...map, hexReservations: [...held, ...picked] }
+    })
     displayedReservations = $derived.by(() => [
-        ...this.stations.openReservations({
-            ...this.displayedStationState,
-            tileInventory: this.displayedTileInventory
+        ...shownReservations(this.stations.openReservations(this.mapWithPickedHomes), this.view(), {
+            ...this.displayState(),
+            ...this.displayedMap
         }),
         ...[
             companyAuctionHomeReservation(this.displayState()),
@@ -346,7 +379,7 @@ export class MapModule {
             const piece = tileGroupOf(this.view(), selection.locationId) ?? [selection.locationId]
             const previewed = this.track.preview?.locationId
             if (this.track.canBuild && previewed && piece.includes(previewed))
-                this.track.rotatePreview()
+                this.tapPreview(selection, previewed)
             else if (this.track.canBuild) {
                 const target = legal.includes(selection.locationId)
                     ? selection.locationId
@@ -364,6 +397,16 @@ export class MapModule {
         else this.plan.tap(selection.locationId)
     }
 
+    /** A tap on a city a station may move to moves it there; any other tap turns the tile. */
+    private tapPreview(selection: MapSelection, previewedLocationId: string) {
+        const city =
+            selection.locationId === previewedLocationId && 'nodeId' in selection
+                ? selection.nodeId
+                : undefined
+        if (city && this.track.stationCityChoice?.nodeIds.includes(city))
+            this.track.moveStationsTo(city)
+        else this.track.rotatePreview()
+    }
     private placeStation(selection: MapSelection) {
         const location = this.scene.locations.find(
             (entry) => entry.location.id === selection.locationId

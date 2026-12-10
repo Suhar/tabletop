@@ -16,6 +16,7 @@ export {
     type TileDrawingStyle,
     type TileLayout
 } from './tiles/tileDrawing.js'
+export { tilePathPoint } from './tiles/tileTrackGeometry.js'
 export { TileColors } from './tiles/tilePresentation.js'
 export {
     StandardTileLayouts,
@@ -45,6 +46,7 @@ export { withDraftedCompanies, type DraftedCompany } from './finance/draftedComp
 
 export * from './session/eighteenXXSession.svelte.js'
 export { StagedSelection, singleChoice } from './session/stagedSelection.svelte.js'
+export { HeldHomeHexes } from './session/heldHomeHexes.svelte.js'
 export type { PrivateTrackPower, TitlePrivatePower } from './session/privateActionsModule.svelte.js'
 export type { TitleTrackConstruction, TitleTrackLay } from './session/trackModule.svelte.js'
 export { default as StockTrading } from './stock/StockTrading.svelte'
@@ -61,6 +63,7 @@ export { default as FinanceMap } from './maps/FinanceMap.svelte'
 export { default as TrainBuying } from './trains/TrainBuying.svelte'
 
 export { default as PrivateCompanies } from './privates/PrivateCompanies.svelte'
+export { default as PlaceLink } from './places/PlaceLink.svelte'
 export { setPlaceLinks, type PlaceLinks } from './places/placeLinks.js'
 export { default as PlaceText } from './places/PlaceText.svelte'
 
@@ -131,7 +134,12 @@ export type { TileSymbolName } from './tiles/tileSymbols.js'
 export { skylineMarkup, tileSymbolMarkup } from './tiles/tileSymbols.js'
 export { counted } from './presentation/count.js'
 export { InstructedRunSolver } from './session/instructedRunSolver.js'
-export { currencyAffixes, moneyFormat, type MoneyFormat } from './presentation/money.js'
+export {
+    currencyAffixes,
+    moneyFormat,
+    signedMoney,
+    type MoneyFormat
+} from './presentation/money.js'
 export {
     DefaultTableTerms,
     tableTerms,
@@ -199,6 +207,9 @@ export { default as PresidencyExchangeChoice } from './stock/PresidencyExchangeC
 export { exchangeChoiceWords, type ExchangeCertificate } from './stock/presidencyExchangeWords.js'
 export { default as CompanyActionCard, type CardAction } from './stock/CompanyActionCard.svelte'
 export { default as CompanyShareActions } from './stock/CompanyShareActions.svelte'
+export { SoldShareActions } from './stock/soldShareActions.svelte.js'
+export { default as SoldShareDecision } from './stock/SoldShareDecision.svelte'
+export { default as PoolRedemption } from './stock/PoolRedemption.svelte'
 export { default as PendingShareDecision } from './stock/PendingShareDecision.svelte'
 export {
     ShareActions,
@@ -227,6 +238,8 @@ export {
     MarketScenePadding,
     MarketTokenSize,
     MarketZoneBannerHeight,
+    MarketSectionGap,
+    MarketSectionHeadingHeight,
     MarketTabHeight,
     MarketWaitingRowHeight,
     marketGeometry,
@@ -244,7 +257,8 @@ export { default as BoardInset } from './maps/BoardInset.svelte'
 export { RoutesModule, type RoutesSession } from './session/routesModule.svelte.js'
 export { RouteEditor } from './session/routeEditor.svelte.js'
 export { TitleStockPanels, type TitleStockPanel } from './session/titleStockPanels.svelte.js'
-export { StopRightsActions } from './session/stopRightsActions.svelte.js'
+export { StopRightsActions, type StopRightsSale } from './session/stopRightsActions.svelte.js'
+export type { BankPurchase, BankRight } from './bank/bankPurchases.js'
 export { default as TitlePrompt } from './table/TitlePrompt.svelte'
 export { default as ShareTitleActions } from './table/ShareTitleActions.svelte'
 export { default as RouteBuilding } from './routes/RouteBuilding.svelte'

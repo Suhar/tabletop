@@ -9,7 +9,9 @@ import {
     PlacedStation,
     type Station,
     type StationReservation,
-    type StationState
+    type StationState,
+    replaceableStation,
+    sameStationPosition
 } from '../map/station.js'
 import { reservationFulfilled, type StationStep } from '../stations/stationPlacement.js'
 import { awaitsFinishStations } from '../stations/stationsWithTrackHandler.js'
@@ -648,19 +650,32 @@ export class TrackConstruction {
      */
     futureLays(locationId: string): FutureLay[] {
         const lays = [...this.unrankedFutureLays(locationId)]
-        return this.rules.mostExits?.(this.mapState.tile(locationId).face)
-            ? this.withMostExits(lays)
-            : lays
+        return this.ranksByMostExits(locationId) ? this.withMostExits(lays) : lays
     }
     /** Whether some tile may one day replace the hex's tile, as ``futureLays`` would offer. */
     hasFutureLay(locationId: string): boolean {
         return !this.unrankedFutureLays(locationId).next().done
     }
-    private *unrankedFutureLays(locationId: string): Generator<FutureLay> {
+    /** Whether ``futureLays`` offers the tile on the hex, whether or not the supply has one. */
+    hasFutureLayOf(locationId: string, definitionId: string): boolean {
+        if (this.ranksByMostExits(locationId))
+            return this.futureLays(locationId).some((lay) => lay.definitionId === definitionId)
+        const definition = this.tileDefinition(definitionId)
+        assertExists(definition, `The tile set has tile ${definitionId}`)
+        return !this.unrankedFutureLays(locationId, [definition]).next().done
+    }
+    /** Whether the hex's tile must give way to the most exits of a colour the supply has. */
+    private ranksByMostExits(locationId: string): boolean {
+        return !!this.rules.mostExits?.(this.mapState.tile(locationId).face)
+    }
+    private *unrankedFutureLays(
+        locationId: string,
+        definitions: readonly TileDefinition[] = this.rules.tileSet.definitions
+    ): Generator<FutureLay> {
         const location = this.mapState.location(locationId)
         const tile = this.mapState.tile(locationId)
         const before = rotateTileFace(tile.face, tile.rotation)
-        for (const definition of this.rules.tileSet.definitions) {
+        for (const definition of definitions) {
             if (!this.basicTileAllowed(locationId, definition, this.rules.colorOrder)) continue
             const piece = this.supplyPiece(locationId, definition.id)
             for (const rotation of Rotations) {
@@ -762,6 +777,12 @@ export class TrackConstruction {
             ]
             if (crossed.some((border) => border.kind === 'impassable'))
                 return { reason: 'Track cannot cross an impassable border' }
+            if (
+                crossed.some((border) => border.kind === 'barrier') &&
+                !faceRunsToEdge(before, edge) &&
+                faceRunsToEdge(this.placedFace(neighbor.id), opposite)
+            )
+                return { reason: 'Track cannot connect across a barrier' }
             if (!neighbor.buildable && !faceRunsToEdge(this.placedFace(neighbor.id), opposite))
                 return { reason: 'Track must meet the track in a fixed neighboring hex' }
             if (!faceRunsToEdge(before, edge)) {
@@ -914,14 +935,21 @@ export class TrackConstruction {
             Array.from({ length: Math.max(0, to - from) }, (_, index) => from + index).filter(
                 (slot) => !occupied.get(nodeId)?.has(slot)
             )
-        // Stations in a city's own spaces keep them, or take another where theirs is gone.
-        for (const station of here.filter((entry) => entry.position.slot < spacesBefore(entry))) {
+        // Stations in a city's own spaces keep them, or take another where theirs is gone;
+        // replaceable ones go last, and leave the map where no space is left.
+        const replaceable = (station: PlacedStation) => replaceableStation(this.rules.map, station)
+        const inSpaces = here.filter((entry) => entry.position.slot < spacesBefore(entry))
+        const dropped = new Set<string>()
+        for (const station of [
+            ...inSpaces.filter((entry) => !replaceable(entry)),
+            ...inSpaces.filter(replaceable)
+        ]) {
             const node = cityAfter(station)
-            if (!node) return undefined
-            const kept = free(node.id, 0, node.stationSlots)
+            const kept = node ? free(node.id, 0, node.stationSlots) : []
             const slot = kept.includes(station.position.slot) ? station.position.slot : kept[0]
-            if (slot === undefined) return undefined
-            take(station, node.id, slot)
+            if (node && slot !== undefined) take(station, node.id, slot)
+            else if (replaceable(station)) dropped.add(station.id)
+            else return undefined
         }
         // A station beside a full city moves into a space the upgrade adds, unless that space
         // is still awaited by another company's home; otherwise it stays beside the city.
@@ -953,7 +981,9 @@ export class TrackConstruction {
             assertExists(beside, 'There is always room beside a city')
             take(station, node.id, beside)
         }
-        const stations = this.state.stations.map((station) => seated.get(station.id) ?? station)
+        const stations = this.state.stations
+            .filter((station) => !dropped.has(station.id))
+            .map((station) => seated.get(station.id) ?? station)
         const moved = here.flatMap((station) => {
             const now = seated.get(station.id)
             return now &&
@@ -1049,7 +1079,7 @@ function stationsAfterReconfiguration(
 export function stationsAfterLay(
     state: StationState,
     details: TrackLayDetails,
-    rules: Pick<TrackRules, 'printedReservationNode'>
+    rules: Pick<TrackRules, 'printedReservationNode' | 'map' | 'tileSet'>
 ): StationState {
     if (details.reconfigured)
         return stationsAfterReconfiguration(
@@ -1058,12 +1088,47 @@ export function stationsAfterLay(
             (details.displacedStationIds ?? []).map((id) => ({ id }))
         )
     return {
-        stations: state.stations.map(
-            (station) => details.movedStations.find((moved) => moved.id === station.id) ?? station
+        stations: withoutUnseated(
+            state.stations.map(
+                (station) =>
+                    details.movedStations.find((moved) => moved.id === station.id) ?? station
+            ),
+            details,
+            rules
         ),
         stationReservations: reservationsAfterLay(state, rules, details),
         ...(state.hexReservations ? { hexReservations: state.hexReservations } : {})
     }
+}
+
+/** The stations without the hex's replaceable ones its new tile has no space for. */
+function withoutUnseated(
+    stations: readonly Station[],
+    { locationId, definitionId }: Pick<TrackLayDetails, 'locationId' | 'definitionId'>,
+    { map, tileSet }: Pick<TrackRules, 'map' | 'tileSet'>
+): Station[] {
+    const face = tileSet.definitions.find((tile) => tile.id === definitionId)?.face
+    assertExists(face, 'A lay names a tile of its set')
+    return stations.filter((station, _index, all) => {
+        if (
+            station.status !== 'placed' ||
+            station.position.locationId !== locationId ||
+            !replaceableStation(map, station)
+        )
+            return true
+        const { nodeId, slot } = station.position
+        const node = face.nodes.find((entry) => entry.id === nodeId)
+        return (
+            node?.kind === 'city' &&
+            slot < node.stationSlots &&
+            !all.some(
+                (other) =>
+                    other.id !== station.id &&
+                    other.status === 'placed' &&
+                    sameStationPosition(other.position, station.position)
+            )
+        )
+    })
 }
 
 function reservationsAfterLay(

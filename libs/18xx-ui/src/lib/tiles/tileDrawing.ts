@@ -22,10 +22,13 @@ import {
     createArcTilePath,
     createCubicTilePath,
     createEdgeTilePath,
+    createJoinedTilePath,
     createStraightTilePath,
     tilePathPoint,
     trackCrossings,
+    type CurveControls,
     type TileDrawnPath,
+    type TileJoinedCurve,
     type TrackCrossing,
     type TrackSpike
 } from './tileTrackGeometry.js'
@@ -47,7 +50,7 @@ export type TileLayout = {
     annotationExclusions?: readonly Point[]
     nodePositions?: Readonly<Record<string, Point>>
     townTrackPositions?: Readonly<Record<string, number>>
-    pathControls?: Readonly<Record<string, readonly [Point, Point]>>
+    pathControls?: Readonly<Record<string, CurveControls | TileJoinedCurve>>
     revenuePositions?: Readonly<Record<string, Point>>
     revenuePositionsByRotation?: Partial<Record<TileRotation, Readonly<Record<string, Point>>>>
     revenuePositionsByOrientation?: Partial<Record<HexOrientation, Readonly<Record<string, Point>>>>
@@ -59,10 +62,15 @@ export type TileLayout = {
     /** Where the cost of upgrading the tile is printed, in place of the clearest spot found. */
     upgradeCostPosition?: Point
     /**
-     * Prints the cost of upgrading the tile as bare text, without its box, after any prefix such
-     * as a currency's sign, as 1822's London prints £20.
+     * Prints the cost of upgrading the tile in the clearest of its corners, out by its edge, as
+     * tiles printing it beside the tile number do, rather than near the middle.
      */
-    upgradeCostText?: { prefix?: string }
+    upgradeCostInCorner?: boolean
+    /**
+     * Prints the cost of upgrading the tile as bare text, without its box, after any prefix such
+     * as a currency's sign, as 1822's London prints £20, at the size the tile prints it.
+     */
+    upgradeCostText?: { prefix?: string; fontSize?: number }
     /**
      * Degrees clockwise to turn a city's row of station spaces off the tile's own axis, by node
      * id, such as to level a two-space city under a row of revenues.
@@ -228,7 +236,7 @@ export type TileDrawing = {
     upgradeCostPosition: Point
     printedTokens: readonly TileDrawnToken[]
     inkGround: boolean
-    upgradeCostText?: { prefix: string }
+    upgradeCostText?: { prefix: string; fontSize?: number }
     printedText: readonly TilePrintedText[]
     /** Polygon points, each pair "x,y", of the shapes reaching past the hex's sides. */
     overhangs: readonly string[]
@@ -346,8 +354,19 @@ export function createTileDrawing(
         }
     }
 
+    const orientControls = ([leave, reach]: CurveControls): CurveControls => [
+        orientPoint(leave, angle),
+        orientPoint(reach, angle)
+    ]
+
     function plainPath(path: TilePath, start: Point, end: Point): TileDrawnPath {
         const hint = layout.pathControls?.[path.id]
+        if (hint && 'middle' in hint)
+            return createJoinedTilePath(path.id, start, end, {
+                first: orientControls(hint.first),
+                middle: orientPoint(hint.middle, angle),
+                second: orientControls(hint.second)
+            })
         if (!hint && laned(path)) {
             const reach = Math.hypot(end.x - start.x, end.y - start.y) * 0.45
             return createCubicTilePath(path.id, start, end, [
@@ -358,8 +377,8 @@ export function createTileDrawing(
         if (!hint && path.endpoints.every((endpoint) => endpoint.kind === 'edge'))
             return createEdgeTilePath(path.id, start, end)
         const handleLength = Math.hypot(end.x - start.x, end.y - start.y) * 0.45
-        const controls: readonly [Point, Point] = hint
-            ? [orientPoint(hint[0], angle), orientPoint(hint[1], angle)]
+        const controls: CurveControls = hint
+            ? orientControls(hint)
             : [
                   path.endpoints[0].kind === 'edge' ? inwardControl(start, handleLength) : start,
                   path.endpoints[1].kind === 'edge' ? inwardControl(end, handleLength) : end
@@ -634,7 +653,16 @@ export function createTileDrawing(
     if (face.symbols?.length) occupied.push(symbolPosition)
     const upgradeCostPosition = layout.upgradeCostPosition
         ? orientPoint(layout.upgradeCostPosition, angle)
-        : annotationPosition(paths, occupied, 31, undefined, undefined, markerRadius)
+        : layout.upgradeCostInCorner
+          ? annotationPosition(
+                paths,
+                occupied,
+                UpgradeCostCornerReach,
+                geometry.vertices,
+                undefined,
+                markerRadius
+            )
+          : annotationPosition(paths, occupied, 31, undefined, undefined, markerRadius)
     return {
         polygon: geometry.vertices.map((point) => `${point.x},${point.y}`).join(' '),
         citySlotRadius,
@@ -647,7 +675,14 @@ export function createTileDrawing(
         upgradeCostPosition,
         inkGround: !!layout.inkGround,
         ...(layout.upgradeCostText
-            ? { upgradeCostText: { prefix: layout.upgradeCostText.prefix ?? '' } }
+            ? {
+                  upgradeCostText: {
+                      prefix: layout.upgradeCostText.prefix ?? '',
+                      ...(layout.upgradeCostText.fontSize
+                          ? { fontSize: layout.upgradeCostText.fontSize }
+                          : {})
+                  }
+              }
             : {}),
         printedText: (layout.printedText ?? []).map((text) => ({
             ...text,
@@ -965,6 +1000,9 @@ function edgeDistance(vertices: readonly Point[], point: Point): number {
         })
     )
 }
+
+/** How far out toward a corner a cost printed in it stands, clear of the hex's sides. */
+const UpgradeCostCornerReach = 37
 
 function annotationPosition(
     paths: readonly TileDrawnPath[],

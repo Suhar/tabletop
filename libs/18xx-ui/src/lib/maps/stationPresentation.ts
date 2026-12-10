@@ -1,9 +1,12 @@
 import type { TerrainIconName } from './terrainIcons.js'
+import type { MapWatermark } from './watermark.js'
 import type { MapBonusArrow } from './bonusArrows.js'
 import { assertExists, type BoundingBox, type HexOrientation, type Point } from '@tabletop/common'
+import { replaceableStation } from '@tabletop/18xx'
 import type {
     Company,
     NeutralStations,
+    StationReservation,
     StationState,
     RailwayMap,
     TileEdge,
@@ -92,6 +95,8 @@ export type MapViewDefinition = {
      * player's Initials choice keeps it (and leaves published token art aside).
      */
     simpleTokenArt?: true
+    /** Large words on the board, such as PROTOTYPE for a title still being tried. */
+    watermark?: MapWatermark
     /**
      * How a station that another company shares through station access prints, by the access's
      * source, such as one token two corporations hold jointly.
@@ -115,6 +120,11 @@ export type MapViewDefinition = {
      * source, shown until a token stands there, such as a joint token's city.
      */
     printedReservations?: readonly { locationId: string; nodeId: string; companyId: string }[]
+    /**
+     * Homes shown like reservations though the rules hold no space for them, in a title whose
+     * printed homes any company may build in, such as 1862's.
+     */
+    unreservedHomes?: (state: object) => readonly StationReservation[]
     /**
      * Reserved spaces other than a company's printed home draw their token in greyscale, such as
      * 1846's reservations in other cities; homes keep their faded colours. Only for titles whose
@@ -162,6 +172,7 @@ export type MapViewDefinition = {
     >
     /** Locations whose curved city name runs under the city, reading along its foot. */
     namesBelow?: readonly string[]
+    nameClearances?: Readonly<Record<string, number>>
     /**
      * Degrees clockwise to turn a hex's curved name from centred on its city, by location id, in
      * place of the least turn that clears its track.
@@ -326,7 +337,14 @@ export function stationMapTokens(
             (access && shared[access.sourceId]) ??
             appearances[station.companyId]
         assertExists(appearance, `Missing station appearance: ${station.companyId}`)
-        return [{ id: station.id, ...station.position, ...appearance }]
+        return [
+            {
+                id: station.id,
+                ...station.position,
+                ...appearance,
+                ...(replaceableStation(map, station) ? { replaceable: true as const } : {})
+            }
+        ]
     })
 }
 

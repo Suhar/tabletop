@@ -26,6 +26,7 @@ function cardStarts(offers: { buyers?: Owner[]; auction?: boolean; menu?: StockA
             return start.value('company')
         },
         awaitingStartHome: false,
+        startsOnMap: false,
         availableMenus: offers.auction ? [{ menu: 'auction' as const }] : [],
         cardStarts: (companyId: string) =>
             companyId === TestCompanyId
@@ -66,6 +67,35 @@ describe('CompanyCardStarts', () => {
         expect(stock.selectedStartCompany?.buyer).toEqual(bank)
         starts.close(TestCompanyId)
         expect(starts.selected(TestCompanyId)).toBe(false)
+    })
+
+    it('says what is being started, however little of it is still offered', () => {
+        const { starts } = cardStarts({ buyers: [player] })
+        expect(starts.stagedKind).toBeUndefined()
+        starts.open(TestCompanyId)
+        expect(starts.stagedKind).toBe('start')
+        const { starts: auctions } = cardStarts({ auction: true })
+        auctions.open(TestCompanyId)
+        expect(auctions.stagedKind).toBe('auction')
+    })
+
+    it('drops a start left open on a card, but not one made in its menu', () => {
+        const card = cardStarts({ buyers: [player] })
+        card.starts.open(TestCompanyId)
+        card.starts.dropOutsideMenus()
+        expect(card.starts.stagedKind).toBeUndefined()
+        const besideSales = cardStarts({ buyers: [player], menu: 'sell' })
+        besideSales.starts.open(TestCompanyId)
+        besideSales.starts.dropOutsideMenus()
+        expect(besideSales.starts.stagedKind).toBeUndefined()
+        const menu = cardStarts({ buyers: [player], menu: 'start' })
+        menu.stock.selectCompanyStart({
+            playerId: TestPlayerId,
+            buyer: player,
+            companyId: TestCompanyId
+        })
+        menu.starts.dropOutsideMenus()
+        expect(menu.starts.stagedKind).toBe('start')
     })
 
     it('stages an auction opening, dropping a staged start, and closes it', () => {

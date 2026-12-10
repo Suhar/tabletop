@@ -14,6 +14,7 @@ export class CompanyCardStarts {
             | 'chooseStartBuyer'
             | 'selectedStartCompany'
             | 'awaitingStartHome'
+            | 'startsOnMap'
             | 'availableMenus'
             | 'openMenu'
             | 'chooseMenu'
@@ -37,11 +38,21 @@ export class CompanyCardStarts {
     get stagedCompanyId(): string | undefined {
         return this.stock.selectedStartCompany?.companyId ?? this.auction.selectedCompanyId
     }
+    /** What is being started, which its controls show until the start is sent or dropped. */
+    get stagedKind(): CompanyCardStartKind | undefined {
+        if (this.stock.selectedStartCompany) return 'start'
+        return this.auction.selectedCompanyId ? 'auction' : undefined
+    }
     selected(companyId: string): boolean {
         return this.stagedCompanyId === companyId
     }
+    /** Whether the start takes a home, or hexes of the title's choice, picked on the map. */
     get awaitingHome(): boolean {
-        return this.stock.awaitingStartHome || this.auction.homePositions.length > 0
+        return (
+            this.stock.awaitingStartHome ||
+            this.stock.startsOnMap ||
+            this.auction.homePositions.length > 0
+        )
     }
     buyers(companyId: string): Owner[] {
         return this.stock
@@ -69,6 +80,12 @@ export class CompanyCardStarts {
     close(companyId: string): void {
         if (this.stock.selectedStartCompany?.companyId === companyId) this.stock.start.clear()
         if (this.auction.selectedCompanyId === companyId) this.auction.clearOpening()
+    }
+    /** Drops a start made elsewhere than the menus, which would hold up the end of the turn. */
+    dropOutsideMenus(): void {
+        const menu = this.stock.openMenu
+        if (menu === 'start' || menu === 'auction') return
+        if (this.stagedCompanyId) this.close(this.stagedCompanyId)
     }
     private startBy(companyId: string, buyer: Owner) {
         const choice = this.stock
