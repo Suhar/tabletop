@@ -32,7 +32,7 @@ import {
     type HistoryDescription
 } from './historyDescription.js'
 import { isAutomaticStockDecision, isHistoryBookkeeping } from './historyNavigation.js'
-import { startsStockRound } from './roundProgress.js'
+import { beginsStockRound } from './roundProgress.js'
 
 export type LastActionCredit =
     { kind: 'company'; companyId: string } | { kind: 'player'; playerId: string }
@@ -76,18 +76,19 @@ export function turnRecap(
     playerId: string,
     routine: (action: GameAction) => boolean
 ): TurnRecapLine[] {
-    const roundStart = actions.findLastIndex(startsStockRound)
+    const stockRoundBegan = actions.findLastIndex(beginsStockRound)
     const previousTurnEnd = actions.findLastIndex(
         (action) => isFinishStockTurn(action) && action.playerId === playerId
     )
-    if (previousTurnEnd < 0 || previousTurnEnd < roundStart) return []
-    const turnStart = actions.findLastIndex(isFinishStockTurn)
+    const recapAfter = Math.max(previousTurnEnd, stockRoundBegan)
+    if (recapAfter < 0) return []
+    const turnAfter = Math.max(actions.findLastIndex(isFinishStockTurn), stockRoundBegan)
     const actedThisTurn = actions
-        .slice(turnStart + 1)
+        .slice(turnAfter + 1)
         .some((action) => action.playerId === playerId && isPlayerDecision(action))
     if (actedThisTurn) return []
     const lines: TurnRecapLine[] = []
-    for (const action of actions.slice(previousTurnEnd + 1)) {
+    for (const action of actions.slice(recapAfter + 1)) {
         if (isFloatCompany(action)) {
             lines.push({ kind: 'float', action })
             continue

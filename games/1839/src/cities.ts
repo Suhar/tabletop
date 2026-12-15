@@ -11,6 +11,7 @@ import {
 } from '@tabletop/18xx'
 import { isGovernmentStation } from './government.js'
 import { BigCityIds1839, Homes1839, Map1839, NrsSecondHomes1839, OoIds1839 } from './map.js'
+import type { FeeHome } from './state.js'
 import { TileSet1839 } from './tiles.js'
 
 type CityState = MapStateData & StationState & Pick<FinancialState, 'companies'>
@@ -216,9 +217,14 @@ export function homeRevenue(state: CityState, locationId: string): number {
     return value || yellowRevenue(locationId)
 }
 
-/** The fee a local pays as it floats: twice its two homes' revenue (§7.5). */
-export function homeFee(state: CityState, companyId: string): number {
+/** The homes a local has reserved, each with the revenue its fee is set from (§7.5). */
+export function feeHomes(state: CityState, companyId: string): FeeHome[] {
     return (state.hexReservations ?? [])
         .filter((reservation) => reservation.companyId === companyId)
-        .reduce((sum, { locationId }) => sum + 2 * homeRevenue(state, locationId), 0)
+        .map(({ locationId }) => ({ locationId, revenue: homeRevenue(state, locationId) }))
+}
+
+/** The fee a local pays as it floats: twice its two homes' revenue (§7.5). */
+export function homeFee(state: CityState, companyId: string): number {
+    return feeHomes(state, companyId).reduce((sum, { revenue }) => sum + 2 * revenue, 0)
 }

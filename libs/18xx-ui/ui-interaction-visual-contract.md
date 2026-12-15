@@ -2117,7 +2117,7 @@ Ordinary station placement automatically selects the cheapest available token wi
 
 Station placement masks map hexes without legal placements. Clicking anywhere on a valid single-city hex submits PlaceStation directly; interchangeable slots use the first legal slot. Hexes containing multiple separate cities require a city/slot click, even when only one city is eligible. No location dropdown or confirmation stage is shown; committed placement is undone through action history.
 
-A pending home choice (a title's homeChoice hook, before the company's operating turn) uses the same placement mask and focus with the offered hexes as the legal set. The action panel only prompts "[company]: choose a highlighted city on the map for its home station." A city or slot click on an offered city submits ChooseHomeStation directly, as does any click on a hex with only one offered city; other clicks do nothing. The home choice takes precedence over station placement and inspection while pending. There is no confirmation stage; a committed choice is undone through action history.
+A pending home choice (a title's homeChoice hook, before the company's operating turn, or opened by a lay in a track step, as 1828's Erie once a tile reaches Buffalo/Dunkirk) uses the same placement mask and focus with the offered hexes as the legal set. The action panel only prompts "[company]: choose a highlighted city on the map for its home station." A city or slot click on an offered city submits ChooseHomeStation directly, as does any click on a hex with only one offered city; other clicks do nothing. The home choice takes precedence over track choices, station placement and inspection while pending; a track step it interrupts shows no track choices until the choice is made. There is no confirmation stage; a committed choice is undone through action history.
 
 Company auctions (a title's `stockRules.companyAuction`, such as 1817) replace Start with an Auction stock menu. It lists the auctionable companies as tokens; choosing one is a manual stage that offers home cities with the same placement mask and focus as a pending home choice. A click on an offered city, or anywhere on a hex with one offered city, records the home as a second manual stage; the home choice takes precedence over private stations, station placement and inspection, but follows a pending homeChoice. The opening-bid control then appears. Its amount is derived as the lowest bid the player can make and form a company with, and becomes a manual selection only when the player changes it; there is no auto-sourced stage. Choosing the selected company again clears the company, home and bid; there is no Back. Undo unwinds the bid, the home and the company in that order before game history. Changing stock menu clears all three. Bid submits AuctionCompany directly.
 
@@ -2735,10 +2735,11 @@ When a stock-round turn comes back to the viewer, the top of the current action 
 stock turn, in the history panel's wording, one line each with the player's dot. A run
 of passes folds into one line ("Casey and Drew passed"). Decisions made by standing
 instructions read the same as any other. It shows only with the turn signal above, so
-never in History View, exploration, after the game ends or for spectators. It is absent
-before the viewer's first turn in the stock round, so it never reaches back into an
-auction or operating round, and it goes away once the viewer acts in the turn. An
-answer the viewer gave off turn, such as a purchase response, does not shorten it.
+never in History View, exploration, after the game ends or for spectators. On the
+viewer's first turn in a stock round it starts where the round began, so it never reaches
+back into an auction or operating round, and is absent when no start of the round is
+recorded. It goes away once the viewer acts in the turn. An answer the viewer gave off
+turn, such as a purchase response, does not shorten it.
 A company that floated since then has its own line, its token beside the history
 panel's flotation text with company names in their history abbreviations.
 
@@ -3377,7 +3378,10 @@ its own beyond the Undo popover's open state (`undoOpen`).
 
 `TableHeader` owns the header buttons and their hold/click triggers; `UndoPopover` and
 `ReplayPopover` own their respective panels (rendered outside `<header>`, matching
-`RestartTurnConfirm`, and styled through the shared `actionListPopover.css`). Only the
+`RestartTurnConfirm`). `UndoPopover` is the shared `UndoList` of
+`@tabletop/frontend-components` with the 18xx row and wording, coloured like
+`RestartTurnConfirm` through `headerPopoverTheme.css`; `ReplayPopover` is styled through
+`actionListPopover.css`. Only the
 header offers them: Undo buttons inside action panels have no Undo popover, Redo, or Replay
 beside them. Per ADR 0004, no host-bridge changes are required, and each 18xx title adopts
 these changes when its UI Artifact is republished.

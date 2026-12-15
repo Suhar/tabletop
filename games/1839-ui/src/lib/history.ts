@@ -15,6 +15,7 @@ import {
     isFinishFee,
     isGiveTrain,
     isGiveTrainOutOfTurn,
+    isLocal,
     isMoveStation,
     isPayConversion,
     isPayFee,
@@ -95,6 +96,10 @@ export function describe1839MapPlacement(action: GameAction): HistoryMapPlacemen
     return undefined
 }
 
+function totalPaid(payments: readonly CashPayment[]): number {
+    return payments.reduce((sum, { amount }) => sum + amount, 0)
+}
+
 function paymentLines(
     payments: readonly CashPayment[],
     names: HistoryNames1839,
@@ -109,7 +114,7 @@ function nationalizationLines(
     money: MoneyFormat
 ): string[] {
     const { closure, stationLocationIds } = nationalization
-    const cash = closure.payments.reduce((sum, { amount }) => sum + amount, 0)
+    const cash = totalPaid(closure.payments)
     return [
         ...(stationLocationIds.length
             ? [
@@ -192,17 +197,32 @@ export function describe1839Action(
             omitActor: true,
             value: action.metadata.price ? money(action.metadata.price) : 'Free'
         }
-    if ((isPayFee(action) || isSettleFee(action)) && action.metadata)
+    if ((isPayFee(action) || isSettleFee(action)) && action.metadata) {
+        const { companyId } = action
+        const { payments, owed = 0, homes = [] } = action.metadata
+        const paid = totalPaid(payments)
+        // Fees recorded before their kind was are told apart by company: a local's first train
+        // is free, so its fee is always for its homes (§7.5, §8.3).
+        const kind = action.metadata.kind ?? (isLocal(companyId) ? 'homes' : 'first-train')
+        const onlyTreasury = payments.every(
+            ({ from }) => from.kind === 'company' && from.companyId === companyId
+        )
         return {
-            text: `Paid what ${companyName(action.companyId)} owed the bank`,
+            text:
+                kind === 'homes'
+                    ? `Paid ${companyName(companyId)}’s home station fee`
+                    : `Paid for ${companyName(companyId)}’s first train`,
             omitActor: isSettleFee(action),
+            value: money(paid + owed),
             detailLines: [
-                ...paymentLines(action.metadata.payments, names, money),
-                ...(action.metadata.owed
-                    ? [`Its director must raise ${money(action.metadata.owed)}`]
-                    : [])
+                ...homes.map(
+                    ({ locationId, revenue }) => `${place(locationId)} – ${money(revenue)}×2`
+                ),
+                ...(onlyTreasury && !owed ? [] : paymentLines(payments, names, money)),
+                ...(owed ? [`Its director must raise ${money(owed)}`] : [])
             ]
         }
+    }
     if (isFinishFee(action)) return { text: 'The fee was paid', omitActor: true, routine: true }
     if (isSellTreasuryShares(action) && action.metadata) {
         const [sale] = action.metadata.sales
@@ -342,7 +362,7 @@ export function describe1839Action(
         return {
             text: `${playerName(action.metadata.ownerId)} paid for the Rotterdamsche Handelsvereeniging`,
             omitActor: true,
-            value: money(action.metadata.payments.reduce((sum, { amount }) => sum + amount, 0)),
+            value: money(totalPaid(action.metadata.payments)),
             detail: action.metadata.owed
                 ? `${money(action.metadata.owed)} still to raise`
                 : undefined

@@ -1,6 +1,7 @@
 <script lang="ts">
     import { signedMoney } from '../presentation/money.js'
     import PlaceText from '../places/PlaceText.svelte'
+    import FactTrains from '../trains/FactTrains.svelte'
     import type { PlayerCardFormat } from './tabSettings.js'
     import CertificateCount from '../stock/CertificateCount.svelte'
     import './playerTint.css'
@@ -65,31 +66,36 @@
     const players = $derived([
         ...turnOrder
             .filter((playerId) => !playerIds || playerIds.includes(playerId))
-            .map((playerId) => ({
-                id: `player:${playerId}`,
-                owner: { kind: 'player', playerId } as const,
-                controller: undefined,
-                bankrupt: isBankrupt(session.gameState, playerId),
-                leftStatus: isBankrupt(session.gameState, playerId)
-                    ? (session.presentation.playerLeftStatus?.(session.gameState, playerId) ??
-                      'Bankrupt')
-                    : undefined,
-                description: undefined,
-                playerId,
-                name: session.getPlayerName(playerId),
-                liquidity: session.playerLiquidity(playerId),
-                reserved: session.reservedCash(playerId),
-                biddingPower: biddingPowerShown
-                    ? session.companyAuction.biddingPower(playerId)
-                    : undefined,
-                certs: session.noCertificateLimit
-                    ? undefined
-                    : session.playerCertificates(playerId),
-                ...session.portfolio(
-                    { kind: 'player', playerId },
-                    !!session.presentation.minorsAsPrivates
-                )
-            })),
+            .map((playerId) => {
+                const facts = session.presentation.playerFacts?.(session.gameState, playerId) ?? []
+                return {
+                    id: `player:${playerId}`,
+                    facts: facts.filter((fact) => !fact.below),
+                    notes: facts.filter((fact) => fact.below),
+                    owner: { kind: 'player', playerId } as const,
+                    controller: undefined,
+                    bankrupt: isBankrupt(session.gameState, playerId),
+                    leftStatus: isBankrupt(session.gameState, playerId)
+                        ? (session.presentation.playerLeftStatus?.(session.gameState, playerId) ??
+                          'Bankrupt')
+                        : undefined,
+                    description: undefined,
+                    playerId,
+                    name: session.getPlayerName(playerId),
+                    liquidity: session.playerLiquidity(playerId),
+                    reserved: session.reservedCash(playerId),
+                    biddingPower: biddingPowerShown
+                        ? session.companyAuction.biddingPower(playerId)
+                        : undefined,
+                    certs: session.noCertificateLimit
+                        ? undefined
+                        : session.playerCertificates(playerId),
+                    ...session.portfolio(
+                        { kind: 'player', playerId },
+                        !!session.presentation.minorsAsPrivates
+                    )
+                }
+            }),
         ...portfolioCompanyIds.map((companyId) => {
             const controller = controllingOwner(session.gameState, companyId)
             return {
@@ -102,6 +108,8 @@
                 controller: controller ? session.getPlayerName(controller.playerId) : undefined,
                 bankrupt: false,
                 leftStatus: undefined,
+                facts: [],
+                notes: [],
                 liquidity: undefined,
                 reserved: 0,
                 biddingPower: undefined,
@@ -338,14 +346,22 @@
                     <dt>Net worth</dt>
                     <dd>{money(player.netWorth)}</dd>
                 </dl>
-                {#each player.playerId ? (session.presentation.playerFacts?.(session.gameState, player.playerId) ?? []) : [] as fact (fact.label)}
+                {#each player.facts as fact (fact.label)}
                     <span class="stat-divider" aria-hidden="true"></span>
                     <dl>
                         <dt>{fact.label}</dt>
-                        <dd><PlaceText text={fact.value} /></dd>
+                        <dd>
+                            {#if fact.trains?.length}<FactTrains
+                                    {session}
+                                    trains={fact.trains}
+                                />{:else}<PlaceText text={fact.value} />{/if}
+                        </dd>
                     </dl>
                 {/each}
             </div>
+            {#each player.notes as fact (fact.label)}<p class="fact-note">
+                    {fact.label}{#if fact.value}: <PlaceText text={fact.value} />{/if}
+                </p>{/each}
             {#if player.biddingPower !== undefined}<p
                     class="bidding-power"
                     title="What this player can put toward a bid for a company"
@@ -807,6 +823,7 @@
         gap: 5px;
     }
     .columns > .privates,
+    .columns > .fact-note,
     .columns > .bidding-power,
     .columns > .auction-lot {
         border-top: 1px solid var(--rail-border, #e3d9cd);
@@ -902,6 +919,10 @@
         font-size: 10px;
         white-space: nowrap;
     }
+    .columns > .fact-note + .fact-note {
+        border-top: 0;
+    }
+    .fact-note,
     .bidding-power {
         margin: 0;
         padding: 4px 10px 5px;
@@ -910,6 +931,11 @@
         color: var(--rail-muted, #887664);
         font-size: 12px;
         text-align: center;
+    }
+    .fact-note {
+        color: var(--rail-warning, light-dark(#8a5a00, #f0b453));
+        font-weight: 600;
+        text-wrap: balance;
     }
     .bidding-power strong {
         color: var(--rail-text, #302c27);

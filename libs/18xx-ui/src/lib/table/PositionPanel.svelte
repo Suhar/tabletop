@@ -40,7 +40,7 @@
     import { contrastingTextColor } from '../colors/contrastingTextColor.js'
     import TrainCardStrip from '../trains/TrainCardStrip.svelte'
     import { shareSign } from './shareCards.js'
-    import PlaceText from '../places/PlaceText.svelte'
+    import RecordText from './RecordText.svelte'
     import HistoryCallout from './HistoryCallout.svelte'
     import { bankBreakCallout, descriptionCallouts } from './historyCallouts.js'
     import { historyBankBreaks, historyStates } from './historyStates.js'
@@ -105,14 +105,15 @@
                       statusLabels.BuyingTrains
                     : statusLabels[gameState.machineState]
     )
-    function companyName(id: string) {
-        return session.companyName(id)
-    }
     function describe(action: GameAction): HistoryDescription {
         return describeLastAction(session, action, describeAction)
     }
     const labels = $derived(
-        companyLabels(gameState.companies, (id) => session.companyInitials(id), companyName)
+        companyLabels(
+            gameState.companies,
+            (id) => session.companyInitials(id),
+            (id) => session.companyName(id)
+        )
     )
     const step = $derived(lastNotableStep(actions, (action) => !!describe(action).routine))
     function trainCardsFor(action: GameAction, description: HistoryDescription) {
@@ -175,7 +176,7 @@
               : (description.afterActorText ?? description.text)
         const actor =
             credit?.kind === 'company'
-                ? companyName(credit.companyId)
+                ? session.historyCompanyName(credit.companyId)
                 : credit
                   ? session.getPlayerName(credit.playerId)
                   : undefined
@@ -250,7 +251,12 @@
                                 size={18}
                             />{/if}</span
                     >
-                    <p class="headline"><PlaceText text={decision.text} /></p>
+                    <p class="headline">
+                        <RecordText
+                            text={decision.text}
+                            privateParts={session.privateSwatchParts}
+                        />
+                    </p>
                 </div>
             </div>
         {/if}
@@ -273,8 +279,9 @@
                     >
                     <p class="headline">
                         {#if latest.sentence.actor}<strong>{latest.sentence.actor}</strong
-                            >{' '}{/if}<PlaceText
+                            >{' '}{/if}<RecordText
                             text={latest.sentence.text}
+                            privateParts={session.privateSwatchParts}
                         />{#if latest.trainDefinitionIds.length}{' '}<span class="trains"
                                 ><TrainBadgeList
                                     definitionIds={latest.trainDefinitionIds}
@@ -294,9 +301,14 @@
                             >{/if}
                     </p>
                     {#if latest.payments}<p class="detail">{latest.payments}</p>{/if}
-                    {#if latest.detail}<p class="detail"><PlaceText text={latest.detail} /></p>{/if}
+                    {#if latest.detail}<p class="detail">
+                            <RecordText
+                                text={latest.detail}
+                                privateParts={session.privateSwatchParts}
+                            />
+                        </p>{/if}
                     {#each latest.detailLines as line, index (index)}<p class="detail">
-                            <PlaceText text={line} />
+                            <RecordText text={line} privateParts={session.privateSwatchParts} />
                         </p>{/each}
                     {#each latest.consequences as consequence (consequence.id)}
                         {@const appearance = consequence.companyId
@@ -313,7 +325,11 @@
                                 ? contrastingTextColor(consequence.phase.color)
                                 : undefined}
                         >
-                            <strong><PlaceText text={consequence.description.text} /></strong
+                            <strong
+                                ><RecordText
+                                    text={consequence.description.text}
+                                    privateParts={session.privateSwatchParts}
+                                /></strong
                             >{#if consequence.description.trainDefinitionIds?.length}{' '}<span
                                     class="trains"
                                     ><TrainBadgeList
@@ -325,10 +341,14 @@
                                                 .trainsPerCertificate ?? 1}
                                         colors={trainColors}
                                     /></span
-                                >{/if}{#if consequence.description.value}{` ${consequence.description.value}`}{/if}{#if consequence.detail}{' · '}<PlaceText
+                                >{/if}{#if consequence.description.value}{` ${consequence.description.value}`}{/if}{#if consequence.detail}{' · '}<RecordText
                                     text={consequence.detail}
+                                    privateParts={session.privateSwatchParts}
                                 />{/if}{#each consequence.description.detailLines ?? [] as line, index (index)}<br
-                                /><PlaceText text={line} />{/each}
+                                /><RecordText
+                                    text={line}
+                                    privateParts={session.privateSwatchParts}
+                                />{/each}
                         </p>
                     {/each}
                 </div>

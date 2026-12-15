@@ -27,32 +27,28 @@ export type Company1839 = {
     extraCapital?: number
 }
 
-/** The eight Spoorwegmaatschappijen, parred on the major market (Table 14.1). */
+/**
+ * The eight Spoorwegmaatschappijen, parred on the major market (Table 14.1), named by the
+ * distinctive part of their charter names rather than the "Spoorweg-Maatschappij" they share.
+ */
 export const Majors1839: readonly Company1839[] = [
-    { id: 'AMS', name: 'Aken-Maastrichtsche Spoorweg-Maatschappij', stations: 5 },
-    {
-        id: 'HIJSM',
-        name: 'Hollandsche IJzeren Spoorweg-Maatschappij',
-        stations: 5,
-        extraCapital: 100
-    },
-    { id: 'MSS', name: 'Maatschappij tot Exploitatie van Staatsspoorwegen', stations: 5 },
-    { id: 'NBDS', name: 'Noord-Brabantsch-Duitsche Spoorweg-Maatschappij', stations: 4 },
-    { id: 'NCS', name: 'Nederlandsche Centraal-Spoorweg-Maatschappij', stations: 3 },
-    { id: 'NRS', name: 'Nederlandsche Rhijnspoorweg-Maatschappij', stations: 3 },
-    { id: 'NWS', name: 'Nederlandsch-Westfaalsche Spoorweg-Maatschappij', stations: 5 },
-    {
-        id: 'ZHESM',
-        name: 'Zuid-Hollandsche Electrische Spoorweg-Maatschappij',
-        stations: 5,
-        extraCapital: 100
-    }
+    { id: 'AMS', name: 'Aken-Maastricht', stations: 5 },
+    { id: 'HIJSM', name: 'Hollandsche IJzeren', stations: 5, extraCapital: 100 },
+    { id: 'MSS', name: 'Staatsspoorwegen', stations: 5 },
+    { id: 'NBDS', name: 'Noord-Brabant', stations: 4 },
+    { id: 'NCS', name: 'Nederlandsche Centraal', stations: 3 },
+    { id: 'NRS', name: 'Rhijnspoorweg', stations: 3 },
+    { id: 'NWS', name: 'Westfaalsche', stations: 5 },
+    { id: 'ZHESM', name: 'Zuid-Hollandsche', stations: 5, extraCapital: 100 }
 ]
 
-/** The eight Lokaalspoorwegen, parred on the local market (Table 14.1). */
+/**
+ * The eight Lokaalspoorwegen, parred on the local market (Table 14.1). Named as the Local Public
+ * Companies they become once parred (§14.3.1), not by their charters' "Lokaalspoorwegen #N".
+ */
 export const Locals1839: readonly Company1839[] = Array.from({ length: 8 }, (_, index) => ({
     id: `L${index + 1}`,
-    name: `Lokaalspoorwegen #${index + 1}`,
+    name: `Local #${index + 1}`,
     stations: 3
 }))
 
@@ -138,7 +134,7 @@ export const PrivateCatalog1839 = new PrivateCatalog(
                 revenue: 10,
                 sale: { minimum: 1, maximum: 90 },
                 blocks: { locationIds: ['H7'], until: 'company-owned' },
-                description: `Blocks ${place('H7')} until a company buys it. The owning company may lay an additional yellow tile for ƒ20, with no terrain cost on ${place('H7')}, which closes it.`
+                description: `From light green a company may buy it from a player for ƒ1 to ƒ90. Blocks ${place('H7')} until a company buys it. The owning company may lay an additional yellow tile for ƒ20, with no terrain cost on ${place('H7')}, which closes it.`
             },
             {
                 id: RoosendaalId,
@@ -146,7 +142,7 @@ export const PrivateCatalog1839 = new PrivateCatalog(
                 faceValue: 100,
                 revenue: 10,
                 sale: { minimum: 1, maximum: 100 },
-                description: `For a total of ƒ80 the owning company may lay or upgrade a tile at ${place('I16')} or ${place('K16')}, place a station there, or both, whether or not it is connected, which closes it. They count as its tile lay and its station of the round.`
+                description: `From light green a company may buy it from a player for ƒ1 to ƒ100. For a total of ƒ80 the owning company may lay or upgrade a tile at ${place('I16')} or ${place('K16')}, place a station there, or both, whether or not it is connected, which closes it. They count as its tile lay and its station of the round.`
             },
             {
                 id: KabinetId,

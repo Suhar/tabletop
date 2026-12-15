@@ -1087,6 +1087,7 @@
         trainDepot: session.trainDepot,
         trainColors,
         trainTokens: (train: Train) => session.presentation.trainTokens?.(gameState, train),
+        trainBadgeMark: (train: Train) => session.presentation.trainBadgeMark?.(gameState, train),
         requiresTrain: (companyId: string) => session.companyRequiresTrain(companyId),
         appearances: session.mapView.stations,
         completedCompanyIds: operatedCompanyIds,
@@ -2090,6 +2091,8 @@
                 revenueStageColors={session.mapView.revenueStageColors}
                 appearance={tileAppearance}
                 tileGroups={session.mapView.tileGroups}
+                {trainColors}
+                trainName={(definitionId) => session.trainDepot.trainDefinition(definitionId).name}
                 onclose={() => session.closeHistoricalMap()}
             />
         {/if}

@@ -1,6 +1,5 @@
 import {
     BankPoolId1839,
-    ConvertedParPrice1839,
     Homes1839,
     IpoPoolId1839,
     BeijnesId,
@@ -25,11 +24,12 @@ import {
     fabriekRevenue,
     isLocal,
     marketRow,
+    rTrainYetToRun,
     requireState1839,
     reservedHomeIds,
     type State1839
 } from '@tabletop/1839'
-import { getCompany, placeReference } from '@tabletop/18xx'
+import { getCompany, isBankrupt, isObsoleteTrain, placeReference } from '@tabletop/18xx'
 import {
     moneyFormat,
     type MarketZone,
@@ -81,6 +81,15 @@ function privateStatus(state: State1839, privateId: string): string | undefined 
         : undefined
 }
 
+/**
+ * The stock round a director who nationalized may start no company in (§14.3.4.1): the next one
+ * while the operating rounds go on, then this one.
+ */
+function startBanRound(state: State1839, playerId: string): 'this' | 'next' | undefined {
+    if (!state.nationalizerIds.includes(playerId) || isBankrupt(state, playerId)) return undefined
+    return state.stockRound.completed ? 'next' : 'this'
+}
+
 export const Presentation1839: TitlePresentation<State1839> = {
     money: money1839,
     phaseChart: PhaseChart1839,
@@ -112,19 +121,51 @@ export const Presentation1839: TitlePresentation<State1839> = {
                       ]
                   }
     },
+    // The rules suggest turning an R train sideways until it has run a route, since one that
+    // has not outlasts its rusting until it does (§16.3.2.5).
+    // A rusted one is already marked obsolete, which says it goes after that run.
+    trainBadgeMark: (state, train) =>
+        rTrainYetToRun(requireState1839(state), train)
+            ? {
+                  label: 'not yet run',
+                  description: isObsoleteTrain(train)
+                      ? 'Not yet run'
+                      : 'Not yet run: if it rusts first, it stays until it has run a route'
+              }
+            : undefined,
     privatePurchaseHeading: 'Privates from players',
     privateStatus,
     // Its owner pays the bank ƒ100 at the start of each operating round (§14.2.3.4.1).
     privateIncomeShown: (_state, privateId) =>
         privateId === HandelsvereenigingId ? -HandelsvereenigingCharge : undefined,
     privateColors: PrivateColors1839,
+    privateLegendInTitleOrder: true,
     // Not in the auction: Crédit Mobilier becomes it (§14.2.3.2.3).
     privateOffSale: (_state, privateId) =>
         privateId === HandelsvereenigingId ? 'From Crédit Mobilier in dark brown' : undefined,
     playerFacts(state, playerId): TitleFact[] {
         const title = requireState1839(state)
-        return diepenbrockTrainOwner(title) === playerId
-            ? [{ label: 'Train to give', value: '', trains: [{ definitionId: 'R4' }] }]
+        const facts: TitleFact[] = []
+        if (diepenbrockTrainOwner(title) === playerId)
+            facts.push({ label: 'Train to give', value: '', trains: [{ definitionId: 'R4' }] })
+        const round = startBanRound(title, playerId)
+        if (round)
+            facts.push({
+                label: 'Nationalized',
+                value: `no starts ${round} SR`,
+                below: true
+            })
+        return facts
+    },
+    playerTags(state, playerId) {
+        const round = startBanRound(requireState1839(state), playerId)
+        return round
+            ? [
+                  {
+                      label: 'No start',
+                      description: `Nationalized a company, so cannot start one ${round} stock round.`
+                  }
+              ]
             : []
     },
     playerLeftStatus: (state, playerId) =>
@@ -160,12 +201,6 @@ export const Presentation1839: TitlePresentation<State1839> = {
             name: 'Local par',
             description: `Locals par at ${parText(MarketZones1839.parLocal)} (§13.1).`,
             fill: { kind: 'solid', color: '#f3dd8c' }
-        },
-        {
-            color: MarketZones1839.converted,
-            name: 'Closed privates',
-            description: `The locals the yellow and brown privates become par at ${money1839(ConvertedParPrice1839)} (§14.2.3).`,
-            fill: { kind: 'solid', color: '#e7cfa6' }
         },
         {
             color: MarketZones1839.end,
