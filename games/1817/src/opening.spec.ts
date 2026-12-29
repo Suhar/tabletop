@@ -22,7 +22,7 @@ it.each(StartingCash.map((cash, index) => [index + 3, cash, CertificateLimits[in
         }))
         const { position, titleState } = createEighteenSeventeenOpening({
             players,
-            prng: new Prng(1),
+            prng: new Prng({ seed: 1, invocations: 0 }),
             config: {}
         })
         for (const player of players)
@@ -48,7 +48,8 @@ describe('the selection auction', () => {
         expect(play.state.machineState).toBe('SelectionAuction')
         expect(play.valid(play.state.activePlayerIds[0])).toEqual([
             'PassSelectionAuction',
-            'NominateLot'
+            'NominateLot',
+            'SetMergerAutopass'
         ])
         expect(play.auction().minimumBid('MINC')).toBe(0)
         expect(play.auction().minimumBid('MAJM')).toBe(0)

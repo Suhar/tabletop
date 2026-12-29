@@ -1,5 +1,5 @@
 <script lang="ts">
-    import type { GameConfigurator, League } from '@tabletop/common'
+    import type { ChoicePictures, GameConfigOptions, League } from '@tabletop/common'
     import { m } from '$lib/paraglide/messages'
     import { tournamentScoringText } from '$lib/utils/tournamentPresentation'
     import TournamentGameOptions from '../tournaments/TournamentGameOptions.svelte'
@@ -7,8 +7,14 @@
     let {
         league,
         titleName,
-        configurator
-    }: { league: League; titleName: string; configurator?: GameConfigurator } = $props()
+        configOptions,
+        pictures
+    }: {
+        league: League
+        titleName: string
+        configOptions?: GameConfigOptions
+        pictures?: ChoicePictures
+    } = $props()
     let rules = $derived(league.rules)
     let rows = $derived([
         [m.leagues_format_game(), titleName],
@@ -57,5 +63,10 @@
             </div>
         {/each}
     </dl>
-    <TournamentGameOptions config={rules.gameConfig} {configurator} />
+    <TournamentGameOptions
+        config={rules.gameConfig}
+        tableSize={rules.tableSize}
+        {configOptions}
+        {pictures}
+    />
 </aside>

@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { assertExists } from '@tabletop/common'
-import { privateOwner, type EighteenXXState } from '@tabletop/18xx'
+import { privateOwner } from '@tabletop/18xx'
 import { playExample } from '@tabletop/18xx/scenarios'
 import { CityTilePrivates, pyramidOf } from './index.js'
 import { EighteenSeventeenScenarios } from './scenarios/index.js'
+import type { EighteenSeventeenState } from './state.js'
 
 const volatilityGame = () => playExample(EighteenSeventeenScenarios, 'optional-opening', 4)
 
-function pyramid(state: EighteenXXState) {
+function pyramid(state: EighteenSeventeenState) {
     const tiers = pyramidOf(state)
     assertExists(tiers, 'A Volatility game has its pyramid')
     return tiers
@@ -33,14 +34,15 @@ describe('the Volatility opening', () => {
     it('opens only the bottom tier, from $0, without passing', () => {
         const play = volatilityGame()
         const nominator = play.state.activePlayerIds[0]
-        expect(play.valid(nominator)).toEqual(['NominateLot'])
+        expect(play.valid(nominator)).toEqual(['NominateLot', 'SetMergerAutopass'])
         const [bottom] = pyramid(play.state).slice(-1)
         const [above] = pyramid(play.state).slice(-2)
         expect(() => play.act('NominateLot', { lotId: above[0], amount: 0 })).toThrow()
         play.act('NominateLot', { lotId: bottom[0], amount: 0 })
         expect(play.valid(play.state.activePlayerIds[0])).toEqual([
             'PassSelectionAuction',
-            'BidForLot'
+            'BidForLot',
+            'SetMergerAutopass'
         ])
     })
 
@@ -49,6 +51,7 @@ describe('the Volatility opening', () => {
         const order = play.state.turnManager.turnOrder
         const [bottom] = pyramid(play.state).slice(-1)
         const [first, second, third] = bottom
+        assertExists(second, 'The bottom tier has a second private')
         const nominator = play.state.activePlayerIds[0]
         play.act('NominateLot', { lotId: second, amount: 0 })
         const winner = play.state.activePlayerIds[0]

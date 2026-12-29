@@ -29,12 +29,14 @@ import {
 } from '@tabletop/oath'
 import { assertExists, type GameAction } from '@tabletop/common'
 import {
+    VOW_OF_RENEWAL,
     cardNote,
     historyText,
     hospitalPlacedWords,
     namedNote,
     namedWarbandOwner,
     planName,
+    recordedBurnedFavorTaken,
     recordedHospitalPlaced,
     recordedNotes,
     warbandPlaces,
@@ -85,6 +87,8 @@ type Pools = { attack: number; defense: number }
 const KILLED_ON_BOARD = /^killed (a|an|one|\d+) warbands? on (.+?)['’]s board$/
 const SACRIFICED = /^sacrificed (a|an|one|\d+) warbands? /
 const GAINED = /^(\S+) gained (.+)$/
+// Insect Swarm, Gleaming Armor — the cost an enemy's card added to a side's plans.
+const PAID_FOR_PLANS = /^(\S+) (?:burned|paid) \d+ (?:favor|secrets?)$/
 
 /**
  * The steps of the Campaign a closing step ends: from its declaration to that step; and, when a
@@ -245,7 +249,8 @@ export function campaignLedger(
                       )
                   ]
                 : []),
-            ...planGains(notes, attackerSeats, names)
+            ...planGains(notes, attackerSeats, names),
+            ...(won && spoils ? vowGain(spoils, attackerId) : [])
         ])
     }
 
@@ -264,6 +269,7 @@ export function campaignLedger(
         // R-5.5.6 — the bandits are never killed, and lose nothing to a ledger.
         lost: defenderId
             ? defenderLost(
+                  defenderId,
                   warbandLoss([...defenderPlanLoss, ...defenseLoss]),
                   savedBy(defenderSeats),
                   won ? spoils : undefined,
@@ -431,7 +437,14 @@ function planLine(
             .map((note) => sideWords(note.text, seats, names))
         return said.length > 0 ? `${name}: ${said.join('; ')}` : name
     })
-    return items.length > 0 ? items.join('; ') : undefined
+    const paid = notes
+        .filter((note) => {
+            const payer = PAID_FOR_PLANS.exec(note.text)?.[1]
+            return payer !== undefined && seats.includes(payer)
+        })
+        .map((note) => `${sideWords(note.text, seats, names)} (${note.card})`)
+    const all = [...items, ...paid]
+    return all.length > 0 ? all.join('; ') : undefined
 }
 
 /** A note under a side's chip: a subject that is the side's own seat goes, the rest as History says it. */
@@ -557,12 +570,26 @@ function placedAt(
     return placed.length > 0 ? `${site} (${placed.join(' and ')} placed)` : site
 }
 
+/** Vow of Renewal — burned favor, not their own, a seat took in a victory: "2 favor (Vow of Renewal)". */
+function vowGain(spoils: CampaignResolveVictory, seatId: string): string[] {
+    const favor = burnedFavorTakenBy(spoils, seatId, false)
+    return favor > 0 ? [`${favor} favor (${cardName(VOW_OF_RENEWAL)})`] : []
+}
+
+/** Vow of Renewal — how much of the favor a victory burned a seat took: their own, or not. */
+function burnedFavorTakenBy(spoils: CampaignResolveVictory, seatId: string, own: boolean): number {
+    return recordedBurnedFavorTaken(spoils)
+        .filter((entry) => entry.playerId === seatId && entry.own === own)
+        .reduce((sum, entry) => sum + entry.count, 0)
+}
+
 /**
  * R-5.5.6, R-5.5.7 — what the defender lost: their warbands, then the targets a victory took (the
- * sites, relics and banners), the favor burned; where Hospital placed the warbands it saved; and
- * where they were banished.
+ * sites, relics and banners), the favor burned, less what they took back (Vow of Renewal); where
+ * Hospital placed the warbands it saved; and where they were banished.
  */
 function defenderLost(
+    defenderId: string,
     warbands: string | undefined,
     saved: readonly string[],
     spoils: CampaignResolveVictory | undefined,
@@ -570,7 +597,8 @@ function defenderLost(
     names: HistoryNames
 ): string | undefined {
     const taken = spoils?.metadata
-    const favor = taken?.favorBurned ?? 0
+    const tookBack = spoils ? burnedFavorTakenBy(spoils, defenderId, true) : 0
+    const favor = (taken?.favorBurned ?? 0) - tookBack
     const items = [
         ...(warbands ? [warbands] : []),
         ...(taken

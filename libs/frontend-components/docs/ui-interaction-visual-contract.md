@@ -131,7 +131,7 @@ A projected Exploration population hook receives only available source knowledge
 
 ## Canonical Fork
 
-The Fork control requests a real continuation from the selected primary History position. A position inside an automatic Action sequence includes its remaining consequences through the next player decision. Fork is unavailable while exploring; saved local Forks appear as Games, separately from saved Explorations. The accessible control name is `fork game`.
+No shared control offers a Fork: the first of the history controls opens the history instead. A Game UI published before that change still has one, and `GameService.forkGame` stays for it. It requests a real continuation from the selected primary History position. A position inside an automatic Action sequence includes its remaining consequences through the next player decision. Fork is unavailable while exploring; saved local Forks appear as Games, separately from saved Explorations.
 
 The host resolves Hosted Fork positions from canonical history independently of the client's projected History or Undo restrictions. Hotseat resolves from full local state and history. An unsupported position reports `This game cannot be forked from that position.` through the shared toast after the name dialog closes. The source position remains displayed. Hosted Forks enter the existing player-reservation lobby; local Forks are saved as playable Games.
 
@@ -227,9 +227,16 @@ overpan but never grow it, so movement it cannot consume still reaches the
 enclosing scroll area at the edge. Zoom keeps the point under the cursor fixed even
 over blank margins.
 
+A host that lays something over the bottom of the view for a while, such as a sheet, gives its
+height as `coveredBottom`. The content keeps its fit, and at every scale, the fitted one too,
+gestures and programmatic focus may move it up until its lower edge is clear of the cover. When
+the cover grows nothing moves; as it goes, content that would be left too high comes down with it.
+
 Verification (automated in `tests/scalingWrapper.spec.ts`):
 
 - Dragging a fitted view with any setting does not move it.
+- With `coveredBottom`, dragging a fitted view up stops where its lower edge is clear of the
+  cover, and it glides back to the fitted view when the cover goes.
 - After a small zoom, dragging far brings the edge exactly to the centre on overpanning
   axes and to the hard edge elsewhere; zooming back to fit restores the fitted view.
 - Focusing a corner target centres it with `focus` and pins it to the corner with `none`.
@@ -432,6 +439,50 @@ underline. When another tab enters, normal selected-tab emphasis returns.
 ScalingWrapper callers may gate the F shortcut with allowFullscreenShortcut,
 evaluated at keypress time. isVisible reports current rendered visibility. This
 does not disable fullscreen buttons or Escape handling.
+
+ScalingWrapper's `expanded` prop is bindable: it follows every way in and out of full
+screen, setting it enters or leaves, and it turns false when the wrapper is taken away.
+The game's panels go in `toolbar` (above, across the whole width), `below` (under, across
+the whole width) and `beside` (at the right of the board). They are laid out the same on the
+page and in full screen, and the view fits the room they leave from the first painted frame.
+The zoom controls lie in the chosen corner of the board's own room, never over a panel, except
+under a toolbar as tall as the screen, where they stay in sight over it. `controls="none"`
+draws none; the F key, double tap and `expand()` still work.
+
+The controls take their look from `--zoom-controls-background`, `-border`, `-radius`,
+`-shadow`, `-padding`, `-margin`, `-color` and `-off-color`, and full screen from
+`--full-screen-background` and `--full-screen-padding`, the margin from the edges of the screen
+for the board and a `beside` panel alike. Unset, they look as before. The view's box, its corners
+included, is set inline, so a rule a game writes for the dialogs of its table (Food Chain Magnate
+has one) does not reach it; a rule for their `::backdrop` still shows behind the view. The styles
+are the component's own, so a UI Artifact no longer borrows them from the site's stylesheet;
+artifacts published earlier do, so `apps/frontend/src/app.css` keeps those utilities.
+
+Entering full screen leaves the keyboard focus on the control that had it, or else on the
+board's surface, and focuses nothing on the way: no control is under a stray Space, and a
+board that reveals what has focus stays where it was.
+
+Verification (automated in `tests/scalingWrapper.spec.ts`):
+
+- Setting `expanded` enters full screen, Escape clears it, and taking the wrapper away while in
+  full screen clears it.
+- With panels in all three places, on the page and in full screen, the board fits the room they
+  leave and the controls stand in the corner of that room. In full screen a `beside` panel keeps
+  the board's margin from the edges, and a `beside` that draws nothing takes no room.
+- With every custom property set, the controls and full screen take each one, the controls at the
+  set distance from the corner on the page and in full screen.
+- The board takes a press right under or over the controls, along the whole side they stand at.
+- With `controls="none"` no control is drawn, and F still enters full screen.
+- Under a toolbar as tall as the screen the exit stays wholly in view and works, in a top and a
+  bottom corner, whatever the controls' padding and margin.
+- A game's rule for its own dialogs changes neither the view's box nor its colors, on the page or
+  in full screen.
+- Entering full screen by keyboard with nothing focused focuses the board's surface, so Space
+  presses nothing; with a board control focused, that control keeps the focus.
+
+This changes bundled rendering only, with no host-bridge interface change. A game adopts it when
+its UI Artifact is next republished; Mexica, Amazons, King's Valley and Prairie Railroads, which
+use the settings, must be republished to show them.
 
 ScalingWrapper fullscreen uses a modal dialog in the browser top layer, escaping
 ancestor stacking contexts and overflow. The same wrapper/content stay mounted;

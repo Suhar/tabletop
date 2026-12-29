@@ -8,6 +8,7 @@ import {
     type TrainRoute
 } from '@tabletop/18xx'
 import { assertExists } from '@tabletop/common'
+import { hasRoute } from './insolvency.js'
 import { RouteRules1860 } from './routes.js'
 import type { State1860 } from './state.js'
 import { TileSet1860 } from './tiles.js'
@@ -62,6 +63,19 @@ function ryde(prepare: (state: State1860) => void = () => {}) {
     prepare(state)
     game.state = state
     return game
+}
+
+/** The same table with the IOW insolvent and its treasury empty. */
+function insolventRyde(prepare: (state: State1860) => void = () => {}) {
+    return ryde((state) => {
+        state.insolventIds = ['IOW']
+        const account = state.cash.find(
+            (entry) => entry.owner.kind === 'company' && entry.owner.companyId === 'IOW'
+        )
+        assertExists(account, 'The IOW has a treasury')
+        account.amount = 0
+        prepare(state)
+    })
 }
 
 function evaluate(state: State1860, routes: readonly TrainRoute[]) {
@@ -232,14 +246,7 @@ describe('runs', () => {
     })
 
     it('earns a leased train £40 and £20 a stop, its first number only (IN-6)', () => {
-        const game = ryde((state) => {
-            state.insolventIds = ['IOW']
-            const account = state.cash.find(
-                (entry) => entry.owner.kind === 'company' && entry.owner.companyId === 'IOW'
-            )
-            assertExists(account, 'The IOW has a treasury')
-            account.amount = 0
-        })
+        const game = insolventRyde()
         const leased = RouteRules1860.leasedTrain?.(game.state, 'IOW')
         assertExists(leased, 'The insolvent IOW leases a train')
         expect(leased.definitionId).toBe('2+1')
@@ -255,13 +262,7 @@ describe('runs', () => {
 
     it('stops counting halts in a leased run once the Southern’s stock round has passed (IN-8)', () => {
         const insolvent = (southernStockRound: boolean) =>
-            ryde((state) => {
-                state.insolventIds = ['IOW']
-                const account = state.cash.find(
-                    (entry) => entry.owner.kind === 'company' && entry.owner.companyId === 'IOW'
-                )
-                assertExists(account, 'The IOW has a treasury')
-                account.amount = 0
+            insolventRyde((state) => {
                 // The bank's smallest train is a 4+2, whose allowance takes the halt as well.
                 state.trainInventory.trains = state.trainInventory.trains.filter(
                     (train) => train.definitionId !== '2+1' && train.definitionId !== '3+2'
@@ -284,6 +285,30 @@ describe('runs', () => {
         expect(revenue(true)).toBe(40 + 3 * 20)
     })
 
+    it('leases a 9+5 once only the endless 9+5s are left, unless the pool holds less (IN-3)', () => {
+        const insolvent = (pooled?: string) =>
+            insolventRyde((state) => {
+                // Every numbered train has been sold; the 9+5s are never listed until bought.
+                const left = state.trainInventory.trains.find(
+                    (train) => train.definitionId === pooled
+                )
+                state.trainInventory.trains = left ? [{ ...left, status: 'market' }] : []
+            })
+        const game = insolvent()
+        const leased = RouteRules1860.leasedTrain?.(game.state, 'IOW')
+        assertExists(leased, 'The insolvent IOW leases a train')
+        expect(leased.definitionId).toBe('9+5')
+        const result = evaluate(game.state, [
+            kit.route(game.state, leased.id, home, ['J4', 'K5', 'L6'])
+        ])
+        expect(result.reason).toBeUndefined()
+        expect(result.result?.revenue).toBe(40 + 4 * 20)
+
+        expect(RouteRules1860.leasedTrain?.(insolvent('7+4').state, 'IOW')?.definitionId).toBe(
+            '7+4'
+        )
+    })
+
     it('does not lease to a company that can pay for the bank’s smallest train (IN-5)', () => {
         const game = ryde((state) => {
             state.insolventIds = ['IOW']
@@ -292,5 +317,17 @@ describe('runs', () => {
         expect(game.state.stations.find((s) => s.id === homeStationId('IOW'))?.status).toBe(
             'placed'
         )
+    })
+})
+
+describe('having a route', () => {
+    it('gives a company whose track reaches only a halt no route, so it stays solvent (IN-1, RT-1)', () => {
+        const game = openedWith(seated(3))
+        const state = structuredClone(game.state)
+        running(state, 'SC', 'p3')
+        place(state, 'F12', '5', 3)
+        place(state, 'F10', '741', 0)
+        expect(hasRoute(state, 'SC')).toBe(false)
+        expect(hasRoute(ryde().state, 'IOW')).toBe(true)
     })
 })

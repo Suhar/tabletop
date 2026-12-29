@@ -31,16 +31,6 @@ export function secretsNeeded(cost: PowerCost): number {
     return cost.placeSecret + cost.burnSecret
 }
 
-/** Gleaming Armor, Insect Swarm — a printed cost with the extra an enemy's card adds. */
-export function addCosts(a: PowerCost, b: PowerCost): PowerCost {
-    return {
-        placeFavor: a.placeFavor + b.placeFavor,
-        burnFavor: a.burnFavor + b.burnFavor,
-        placeSecret: a.placeSecret + b.placeSecret,
-        burnSecret: a.burnSecret + b.burnSecret
-    }
-}
-
 /**
  * `parties`: a battle plan's Campaign, whose scope Spell Breaker is judged in (R-5.5.1.a-H2).
  * `advisersOf`: whose Vow of Kinship a Trade modifier's favor follows (`favorHomeBankOf`).
@@ -126,7 +116,7 @@ export function payCostOnCard(
     // R-10.4, R-9.3 — burned favor returns to the shared bank; a burned secret leaves play.
     spendFavor(state, playerId, favorNeeded(cost), advisersOf)
     player.secrets -= secretsNeeded(cost)
-    burnFavor(state, cost.burnFavor)
+    burnFavor(state, playerId, cost.burnFavor)
 
     if (cost.placeFavor > 0) {
         if (outOfTurn) {

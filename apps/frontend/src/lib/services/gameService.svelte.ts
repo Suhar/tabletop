@@ -52,11 +52,7 @@ import * as Type from 'typebox'
 import * as Value from 'typebox/value'
 import { SvelteMap } from 'svelte/reactivity'
 import type { NotificationService } from './notificationService.svelte'
-import {
-    awaitedFromUserNonHotseat,
-    isWaitingOnUser,
-    type UserAwaited
-} from '$lib/utils/dashboardGames'
+import { awaitedByOthers, isWaitingOnUser, type UserAwaited } from '$lib/utils/dashboardGames'
 import { isNewerGame } from '$lib/utils/gameUpdates'
 import { TimeOffsetStore } from './timeOffsets.svelte'
 import { timeDifferenceStartsAt } from '$lib/utils/timeDifferenceStart'
@@ -164,7 +160,7 @@ export class GameService implements GameServiceInterface {
     readonly timeOffsets = new TimeOffsetStore(timeDifferenceStartsAt)
 
     constructor(
-        private readonly libraryService: Pick<LibraryService, 'getTitle' | 'whenReady'>,
+        private readonly libraryService: Pick<LibraryService, 'loadTitle'>,
         private readonly authorizationService: Pick<AuthorizationService, 'getSessionUser'>,
         notificationService: Pick<NotificationService, 'addListener'>,
         private readonly api: TabletopApi
@@ -176,7 +172,7 @@ export class GameService implements GameServiceInterface {
     awaitedFromSessionUser(gameId: string): UserAwaited | undefined {
         const game = this.gamesById.get(gameId)
         if (game === undefined) return undefined
-        return awaitedFromUserNonHotseat(game, this.authorizationService.getSessionUser()?.id)
+        return awaitedByOthers(game, this.authorizationService.getSessionUser()?.id)
     }
 
     async hasActiveGames() {
@@ -369,14 +365,13 @@ export class GameService implements GameServiceInterface {
     }
 
     async createGame(game: Partial<Game>, options?: GameCreationOptions): Promise<Game> {
-        await this.libraryService.whenReady()
         let newGame: Game
         if (!game.typeId) {
             throw new Error('Game typeId is required to create a game')
         }
 
         if (game.storage === GameStorage.Local) {
-            const definition = this.libraryService.getTitle(game.typeId)
+            const definition = await this.libraryService.loadTitle(game.typeId)
             if (!definition) {
                 throw new Error(`Game definition not found for typeId ${game.typeId}`)
             }
@@ -428,7 +423,7 @@ export class GameService implements GameServiceInterface {
                 throw new Error(`Local game not found for id ${game.id}`)
             }
 
-            const definition = this.libraryService.getTitle(actualGame.typeId)
+            const definition = await this.libraryService.loadTitle(actualGame.typeId)
             if (!definition) {
                 throw new Error(`Game definition not found for typeId ${actualGame.typeId}`)
             }

@@ -1,12 +1,6 @@
 <script lang="ts">
     import { goto } from '$app/navigation'
-    import {
-        GameStorage,
-        type Game,
-        type GameState,
-        type HydratedGameState
-    } from '@tabletop/common'
-    import type { GameUiDefinition } from '@tabletop/frontend-components'
+    import { GameStatus, type Game, type GameCatalogEntry } from '@tabletop/common'
     import { Modal } from 'flowbite-svelte'
     import CreateGameSteps from '$lib/components/CreateGameSteps.svelte'
     import type { TitleGameCounts } from '$lib/utils/seriesLobby'
@@ -19,7 +13,7 @@
         oncreated
     }: {
         open: boolean
-        titles: GameUiDefinition<GameState, HydratedGameState>[]
+        titles: GameCatalogEntry[]
         counts?: Map<string, TitleGameCounts>
         initialTitleId?: string
         oncreated: (game: Game) => void
@@ -27,7 +21,7 @@
 
     async function saved(game: Game) {
         open = false
-        if (game.storage === GameStorage.Local) await goto(`/game/${game.id}`)
+        if (game.status === GameStatus.Started) await goto(`/game/${game.id}`)
         else oncreated(game)
     }
 </script>
@@ -41,7 +35,7 @@
     bind:open
     size="xs"
     outsideclose
-    class="backdrop:bg-black/70 dark:bg-gray-900 border border-highlight-border dark:border-highlight-border divide-y-0 max-sm:mt-auto max-sm:mb-0 max-sm:mx-0 max-sm:max-w-none max-sm:h-[calc(100dvh-1.75rem)] max-sm:max-h-none max-sm:rounded-b-none max-sm:border-b-0"
+    class="backdrop:bg-black/70 dark:bg-gray-900 [--game-form-surface:var(--color-gray-900)] border border-highlight-border dark:border-highlight-border divide-y-0 max-sm:mt-auto max-sm:mb-0 max-sm:mx-0 max-sm:max-w-none max-sm:h-[calc(100dvh-1.75rem)] max-sm:max-h-none max-sm:rounded-b-none max-sm:border-b-0"
     classes={{ body: 'relative flex flex-col min-h-0 flex-auto' }}
 >
     <CreateGameSteps

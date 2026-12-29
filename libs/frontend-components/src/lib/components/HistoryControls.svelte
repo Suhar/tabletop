@@ -1,7 +1,7 @@
 <script lang="ts">
     import { UserSolid } from 'flowbite-svelte-icons'
-    import ForkModal from './ForkModal.svelte'
     import HistoryLoading from './HistoryLoading.svelte'
+    import { findHistoryPanel } from './historyPanel.svelte.js'
     import { getGameSession } from '$lib/model/gameSessionContext.js'
 
     let {
@@ -38,8 +38,8 @@
             : {
                   bar: `p-2 ${height}`,
                   controls: 'flex-row justify-between items-center',
-                  stepControls:
-                      'flex flex-row justify-center items-center space-x-2 max-sm:contents max-sm:space-x-0',
+                  // A gap, not margins: each control's negative margin would cancel space-x.
+                  stepControls: 'flex flex-row justify-center items-center gap-2 max-sm:contents',
                   // On phones each control takes an equal share of the bar so they are not crowded together.
                   cell: 'max-sm:flex-1',
                   iconCell: 'max-sm:flex-1 max-sm:*:mx-auto',
@@ -50,13 +50,11 @@
     )
     const vertical = $derived(orientation === 'vertical')
 
-    let forkRequested = $state(false)
+    // A folded side's rail has a button of its own for each tab.
+    const historyPanel = findHistoryPanel()
+    const offersHistory = $derived(!vertical && historyPanel?.available)
+
     const explorationDisabled = $derived(!gameSession.isExploring && !gameSession.canExplore)
-    const forkTitle = $derived(
-        gameSession.isExploring
-            ? 'Fork is unavailable while exploring'
-            : 'Fork: start a new game with the same players from this point in the history'
-    )
     const explorationTitle = $derived(
         gameSession.isExploring
             ? 'Stop exploring and return to the game'
@@ -65,21 +63,18 @@
               : 'Explore: try out moves from this point without affecting the real game'
     )
 
-    function requestFork() {
-        if (gameSession.isExploring) {
-            return
-        }
-        forkRequested = true
+    // An available control shows a pointer and a faint tint of its own colour under the mouse.
+    // The negative margin keeps the tint's padding out of the bar's layout.
+    function controlClass(available: boolean) {
+        return `-m-1 p-1 rounded-md ${available ? `${enabledColor} cursor-pointer hover:bg-current/15` : `${disabledColor} cursor-default`}`
     }
 
-    function onForkCancel() {
-        forkRequested = false
-    }
-
-    async function onForkConfirm(newGameName: string) {
-        forkRequested = false
-        await gameSession.forkGame(newGameName)
-    }
+    const canStepBack = $derived(
+        gameSession.history.hasPreviousAction && !gameSession.history.isDisabled()
+    )
+    const canStepForward = $derived(
+        gameSession.history.hasNextAction && !gameSession.history.isDisabled()
+    )
 
     let hasPriorPlayerAction = $derived.by(() => {
         if (!gameSession.myPlayer) {
@@ -114,14 +109,16 @@
     {@const message = 'Game updates could not be loaded. Play is paused.'}
     <p role="status" class={layout.status} title={vertical ? message : undefined}>
         <span class:sr-only={vertical}>{message}</span>
-        <button class="underline" onclick={() => gameSession.retrySynchronization()}>Retry</button>
+        <button class="underline cursor-pointer" onclick={() => gameSession.retrySynchronization()}
+            >Retry</button
+        >
     </p>
 {:else if !gameSession.hasCompleteHistory && gameSession.historyLoadFailed}
     {@const message = 'History could not be loaded. You can keep playing.'}
     <p role="status" class={layout.status} title={vertical ? message : undefined}>
         <span class:sr-only={vertical}>{message}</span>
         <button
-            class="underline"
+            class="underline cursor-pointer disabled:cursor-default"
             disabled={gameSession.historyLoading}
             onclick={() => gameSession.loadHistory()}>Retry</button
         >
@@ -135,40 +132,39 @@
         {/if}
     {:else}
         <div class="w-full flex {layout.controls}">
-            <button
-                aria-label="fork game"
-                title={forkTitle}
-                class={layout.iconCell}
-                onclick={requestFork}
-            >
-                <svg
-                    class="w-[22px] h-[22px] {!gameSession.isExploring
-                        ? enabledColor
-                        : disabledColor}"
-                    aria-hidden="true"
-                    xmlns="http://www.w3.org/2000/svg"
-                    width="24"
-                    height="24"
-                    fill="none"
-                    viewBox="0 0 24 24"
+            {#if offersHistory}
+                <button
+                    aria-label="show history"
+                    title="Show the history"
+                    class="{layout.iconCell} {controlClass(true)}"
+                    onclick={() => historyPanel?.show()}
                 >
-                    <path
-                        stroke="currentColor"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        stroke-width="2"
-                        d="M12 12v4m0 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM8 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm0 0v2a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V8m0 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"
-                    ></path>
-                </svg>
-            </button>
+                    <svg
+                        class="w-[22px] h-[22px]"
+                        aria-hidden="true"
+                        xmlns="http://www.w3.org/2000/svg"
+                        width="24"
+                        height="24"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                    >
+                        <path
+                            stroke="currentColor"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            stroke-width="2"
+                            d="M4 4v5h5M4.5 9A8.5 8.5 0 1 1 3.5 13M12 8v5l3.5 2"
+                        ></path>
+                    </svg>
+                </button>
+            {/if}
             <button
                 aria-label="go to my previous turn"
                 title="Go back to your previous turn"
                 onclick={async () => await goToMyPreviousTurn()}
-                class="{layout.cell} {layout.priorTurnShift} flex flex-row justify-center items-center {hasPriorPlayerAction &&
-                !gameSession.history.isDisabled()
-                    ? enabledColor
-                    : disabledColor}"
+                class="{layout.cell} {layout.priorTurnShift} flex flex-row justify-center items-center {controlClass(
+                    hasPriorPlayerAction && !gameSession.history.isDisabled()
+                )}"
             >
                 <svg
                     class="-me-1 w-[12px] h-[12px]"
@@ -194,13 +190,10 @@
                 <button
                     aria-label="go to beginning"
                     title="Go back to the earliest point in the history"
-                    class={layout.iconCell}
+                    class="{layout.iconCell} {controlClass(canStepBack)}"
                     onclick={async () => await gameSession.history.goToBeginning()}
                     ><svg
-                        class="w-[25px] h-[25px] {gameSession.history.hasPreviousAction &&
-                        !gameSession.history.isDisabled()
-                            ? enabledColor
-                            : disabledColor}"
+                        class="w-[25px] h-[25px]"
                         aria-hidden="true"
                         xmlns="http://www.w3.org/2000/svg"
                         width="24"
@@ -218,13 +211,10 @@
                 <button
                     aria-label="step backwards"
                     title="Step back one action"
-                    class={layout.iconCell}
+                    class="{layout.iconCell} {controlClass(canStepBack)}"
                     onclick={async () => await gameSession.history.goToPreviousAction()}
                     ><svg
-                        class="w-[24px] h-[24px] {gameSession.history.hasPreviousAction &&
-                        !gameSession.history.isDisabled()
-                            ? enabledColor
-                            : disabledColor}"
+                        class="w-[24px] h-[24px]"
                         aria-hidden="true"
                         xmlns="http://www.w3.org/2000/svg"
                         width="24"
@@ -245,12 +235,12 @@
                     aria-label="play history"
                     title="Play back the game history"
                     onclick={async () => await gameSession.history.playHistory()}
-                    class="{layout.iconCell} {gameSession.history.playing ? 'hidden' : ''}"
+                    class="{layout.iconCell} {controlClass(canStepForward)} {gameSession.history
+                        .playing
+                        ? 'hidden'
+                        : ''}"
                     ><svg
-                        class="w-[25px] h-[25px] {!gameSession.history.hasNextAction ||
-                        gameSession.history.isDisabled()
-                            ? disabledColor
-                            : enabledColor}"
+                        class="w-[25px] h-[25px]"
                         aria-hidden="true"
                         xmlns="http://www.w3.org/2000/svg"
                         width="24"
@@ -269,10 +259,12 @@
                     aria-label="stop history playback"
                     title="Stop playing the history"
                     onclick={() => gameSession.history.stopHistoryPlayback()}
-                    class="{layout.iconCell} {!gameSession.history.playing ? 'hidden' : ''}"
+                    class="{layout.iconCell} {controlClass(true)} {!gameSession.history.playing
+                        ? 'hidden'
+                        : ''}"
                 >
                     <svg
-                        class="w-[25px] h-[25px] {enabledColor}"
+                        class="w-[25px] h-[25px]"
                         aria-hidden="true"
                         xmlns="http://www.w3.org/2000/svg"
                         width="24"
@@ -290,14 +282,11 @@
                 <button
                     aria-label="step forwards"
                     title="Step forward one action (Shift-click to animate it)"
-                    class={layout.iconCell}
+                    class="{layout.iconCell} {controlClass(canStepForward)}"
                     onclick={async (event: MouseEvent) =>
                         await gameSession.history.goToNextAction(event.shiftKey)}
                     ><svg
-                        class="w-[24px] h-[24px] {gameSession.history.hasNextAction &&
-                        !gameSession.history.isDisabled()
-                            ? enabledColor
-                            : disabledColor}"
+                        class="w-[24px] h-[24px]"
                         aria-hidden="true"
                         xmlns="http://www.w3.org/2000/svg"
                         width="24"
@@ -317,14 +306,11 @@
                 <button
                     aria-label="go to current"
                     title="Return to the current position"
-                    class={layout.iconCell}
+                    class="{layout.iconCell} {controlClass(canStepForward)}"
                     onclick={async () => await gameSession.history.goToEnd()}
                 >
                     <svg
-                        class="w-[25px] h-[25px] {gameSession.history.hasNextAction &&
-                        !gameSession.history.isDisabled()
-                            ? enabledColor
-                            : disabledColor}"
+                        class="w-[25px] h-[25px]"
                         aria-hidden="true"
                         xmlns="http://www.w3.org/2000/svg"
                         width="24"
@@ -344,10 +330,9 @@
                 aria-label="go to my next turn"
                 title="Go forward to your next turn"
                 onclick={async () => goToMyNextTurn()}
-                class="{layout.cell} {layout.futureTurnShift} flex flex-row justify-center items-center {hasFuturePlayerAction &&
-                !gameSession.history.isDisabled()
-                    ? enabledColor
-                    : disabledColor}"
+                class="{layout.cell} {layout.futureTurnShift} flex flex-row justify-center items-center {controlClass(
+                    hasFuturePlayerAction && !gameSession.history.isDisabled()
+                )}"
             >
                 <UserSolid size="lg" />
                 <svg
@@ -368,7 +353,7 @@
             </button>
             <button
                 aria-label={gameSession.isExploring ? 'stop exploring' : 'start exploring'}
-                class={layout.iconCell}
+                class="{layout.iconCell} {controlClass(!explorationDisabled)}"
                 disabled={explorationDisabled}
                 title={explorationTitle}
                 onclick={async () =>
@@ -377,9 +362,7 @@
                         : gameSession.startExploring()}
             >
                 <svg
-                    class="w-[22px] h-[22px] {enabledColor} {!gameSession.isExploring
-                        ? 'hidden'
-                        : ''}"
+                    class="w-[22px] h-[22px] {!gameSession.isExploring ? 'hidden' : ''}"
                     aria-hidden="true"
                     xmlns="http://www.w3.org/2000/svg"
                     width="24"
@@ -397,9 +380,7 @@
                 </svg>
 
                 <svg
-                    class="w-[22px] h-[22px] {explorationDisabled
-                        ? disabledColor
-                        : enabledColor} {gameSession.isExploring ? 'hidden' : ''}"
+                    class="w-[22px] h-[22px] {gameSession.isExploring ? 'hidden' : ''}"
                     aria-hidden="true"
                     xmlns="http://www.w3.org/2000/svg"
                     width="24"
@@ -419,7 +400,3 @@
         </div>
     {/if}
 </div>
-
-{#if forkRequested}
-    <ForkModal bind:open={forkRequested} oncancel={onForkCancel} onconfirm={onForkConfirm} />
-{/if}

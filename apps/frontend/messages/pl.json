@@ -583,6 +583,32 @@
     "games_option_yes": "Tak",
     "games_option_no": "Nie",
     "games_option_none": "Brak",
+    "games_option_required_by": "Wymagane przez: {choice}.",
+    "games_option_example_picture": [
+        {
+            "declarations": ["input count", "local countPlural = count: plural"],
+            "selectors": ["countPlural"],
+            "match": {
+                "countPlural=one": "Przykład dla {count} gracza. Każda gra dostaje nowy układ.",
+                "countPlural=*": "Przykład dla {count} graczy. Każda gra dostaje nowy układ."
+            }
+        }
+    ],
+    "games_option_choice_player_counts": [
+        {
+            "declarations": [
+                "input choice",
+                "input counts",
+                "input largest",
+                "local largestPlural = largest: plural"
+            ],
+            "selectors": ["largestPlural"],
+            "match": {
+                "largestPlural=one": "{choice}: tylko dla {counts} gracza.",
+                "largestPlural=*": "{choice}: tylko dla {counts} graczy."
+            }
+        }
+    ],
     "games_delete_confirm": "Na pewno chcesz usunąć tę grę?",
     "games_delete_cannot_undo": "Tej operacji nie da się cofnąć.",
     "games_no_cancel": "Nie, anuluj",
@@ -744,8 +770,8 @@
     ],
     "library_shelf_view_title": "Zobacz grę {name}",
     "library_shelf_view_title_with_maturity": "Zobacz grę {name}, {maturity}",
-    "library_shelf_sign_in_to_play": "Zaloguj się, aby zagrać w {name}",
-    "library_title_page_title": "{name} – Board Together",
+    "library_title_page_title": "{name}: Graj za darmo online | Board Together",
+    "library_title_sign_up_to_play": "Zarejestruj się i graj za darmo",
     "library_title_unavailable": "Ta gra nie jest dostępna w Twojej bibliotece.",
     "library_title_cover_alt": "Okładka pudełka gry {name}",
     "library_title_designed_by": "Projekt: {#designer}{designer}{/designer}",

@@ -109,6 +109,7 @@ const MINIMAL: Record<string, Record<string, unknown>> = {
     [ActionType.ClaimDealKept]: { dealId: 'd1' },
     [ActionType.LeaveDealUnconfirmed]: { dealId: 'd1' },
     [ActionType.ChooseOath]: { oathType: 'protection' },
+    [ActionType.ChooseBoard]: { color: 'blue', metadata: { side: 'citizen' } },
     [ActionType.OfferChronicleCitizenship]: { exilePlayerIds: [] },
     [ActionType.AnswerChronicleCitizenship]: { accept: true },
     [ActionType.BuildOrRepairEdifice]: {},
@@ -212,10 +213,10 @@ describe('a skipped story has no History row (R-8)', () => {
 })
 
 describe('the history tab describes every action', () => {
-    it('has a sentence for all 54 action types, or rows of its own, and reaches no fallback', () => {
+    it('has a sentence for all 55 action types, or rows of its own, and reaches no fallback', () => {
         const types = Object.values(ActionType)
         // Pinned rather than read off the enum, so adding an action type fails here.
-        expect(types).toHaveLength(54)
+        expect(types).toHaveLength(55)
 
         for (const type of types) {
             const fields = MINIMAL[type]
@@ -2725,6 +2726,35 @@ describe('R-10.13 — each counted warband takes the owner its own words name, e
             ).toBe(
                 'recovered a relic at their site, spending 1 Supply; gained 1 favor from the Hearth bank (Welcoming Party)'
             )
+        })
+
+        it('Insect Swarm: the favor an enemy’s card added to the attacker’s plan follows the Campaign row', () => {
+            expect(
+                describeAction(
+                    action({
+                        type: ActionType.Campaign,
+                        playerId: 'p2',
+                        defender: { kind: 'player', playerId: 'p3' },
+                        targets: [{ kind: CampaignTargetKind.Relic, cardId: 'relic.grand-mask' }],
+                        attackDice: 7,
+                        plans: [{ cardId: 'denizen.nomad.horse-archers', powerIndex: 0 }],
+                        metadata: {
+                            supplySpent: 2,
+                            battle: {
+                                attackPool: 10,
+                                defensePool: 5,
+                                defense: 0,
+                                swords: 0,
+                                skullsKilled: 0,
+                                plansUsed: ['denizen.nomad.horse-archers'],
+                                planNotes: ['Insect Swarm: p2 burned 1 favor'],
+                                awaitingDefender: true
+                            }
+                        }
+                    }),
+                    nameOf
+                )
+            ).toMatch(/using Horse Archers; .*; burned 1 favor \(Insect Swarm\)$/)
         })
 
         it('a battle plan’s gain follows the battle row that recorded it, in its owner’s colour', () => {

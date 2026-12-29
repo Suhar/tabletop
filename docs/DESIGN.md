@@ -9,7 +9,8 @@ This document is the architectural map for implementing a new game title or maki
 - For a structural change to an existing game, inspect the current canonical interfaces and trace the affected behavior through that game. The new-game completion checklist is not relevant unless the change alters game registration or package boundaries.
 - For a new game, use a maintained sibling game for package configuration and integration conventions, while treating the canonical interfaces as authoritative.
 - For a Hosted Game that must conceal game information from clients, read the implemented [hidden-information contract](hidden-information.md) and [per-title adoption catalog](hidden-information-game-catalog.md).
-- For a new game's UI, start from the [default table layout](game-ui-layout.md).
+- For a new game, first agree what it includes: the edition, expansions, modules, variants and player counts. Name anything you would leave out and get the user's answer before building.
+- For a new game's UI, read the [game UI layout](game-ui-layout.md): what every table shares, and what to design for this game. Before showing it, walk the [first-pass list](game-ui-first-pass.md).
 - For UI-only work, also read [user interaction semantics](user-interactions.md), the game’s visual contract when present, and the [game UI animation skill](../.agents/skills/game-ui-animation/SKILL.md) when animation is involved.
 
 ## Canonical interfaces
@@ -58,6 +59,12 @@ A title with configuration compatibility rules defines a pure, idempotent `GameC
 Register the configurator once in `info.configurator`, then construct the definition with `defineGame({ info, runtime })`. This installs normalization for both engine execution and direct runtime capabilities together. The runtime configuration capability is created by this helper; assigning a configurator directly cannot enable only part of the contract. Info remains independently exportable for lazy UI loading. Older artifacts without this capability retain their existing behavior without loader changes.
 
 The engine normalizes a copy of incoming Game configuration before initialization, Action availability, and rule execution. User and generated System Actions, all State Handler callbacks, unpatched replay, and Exploration execution receive this configuration through `MachineContext.gameConfig`. Patch-only History Navigation and Undo do not execute rules and need no configuration conversion. `defineGame` also normalizes direct initializer calls, projected Exploration population, and configuration supplied to state projection, execution guards, and Action projection. Missing visibility configuration stays missing so the projector can reject it.
+
+An option, or a single choice of a list option, that is only for some Player counts names them in `playerCounts`; without it, it is for every count. Keep the count out of names and descriptions, because the forms say it. `tableOptions` in `@tabletop/common` applies the rule for the create form and the Tournament and League forms: with several counts selected, an option is offered when some count uses it and a choice only when every count can play it, and whatever is not offered is stored at its default. The default choice of a list must therefore suit every count. The server refuses to create, edit, or start early a Game set to a choice that does not suit it. A title still handles any count and configuration it can be given, since Games created before a count was named are started as they are.
+
+A choice of a list option can also act on the title's other options, by their ids. The Yes/No options in `requires` are on and locked with it, those in `suggests` start on and the host may switch them off, and those in `excludes` mean nothing with it and are hidden. When the choice goes, so does what it switched on. The forms keep only what the host picked and take the rest from `tableOptions`; `hostPicks` turns a stored configuration back into picks. A title that uses `requires` also switches those options on in its `normalizeConfig`, so a Game plays with them whatever was stored. The forms read the options from the title's UI and the server checks a Game against those of its Logic, so release both when they change.
+
+A title can show what a choice looks like, such as a map, by naming a picture for it in `choicePictures` of its UI definition's `info`, by option id and choice value. The create form and the Tournament and League forms show the picture of the current choice, and open game cards, invitations, and Tournament and League pages show that of the Game's choice. For a choice that makes something new for each Game, give an example with `examplePlayers`, the player count it was made for; the forms say it is an example, and nothing shows it for an existing Game. The pictures are part of the catalog entry, so list them one by one and keep them small (those of Roads & Boats are 25 to 70 KB); a browser loads only those it shows. Roads & Boats draws its own with `games/roads-and-boats-ui/scripts/draw-maps.mjs`.
 
 Client `GameContext` normalizes configuration on construction and Game updates, including contexts created for History Navigation and Exploration. Session code can read current keys directly. Normalization does not mutate the supplied Game or rewrite saved State and Action history. Titles without a normalization hook retain their existing configuration behavior. Game implementations consume normalized values; compatibility conversion belongs only in the title's configurator.
 
@@ -209,6 +216,9 @@ A new game is structurally complete when:
 - Both definitions provide every required runtime dependency.
 - All states and serialized actions are registered.
 - Rule ambiguities are tracked and resolved behavior is covered by tests.
+- The turn header has the [reversal controls](user-interactions.md#undo) the game's turns call for: Undo and Redo with the Replay list always, and Restart turn with the Undo list when a turn can hold several Actions.
+- The UI has been walked through the [first-pass list](game-ui-first-pass.md).
+- The table's columns [page on phones](game-ui-layout.md#columns-on-a-phone).
 - UI behavior that meets the visual-contract trigger has a maintained contract.
 - Relevant package verification passes.
 

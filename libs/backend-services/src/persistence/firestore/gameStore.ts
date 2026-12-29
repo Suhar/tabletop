@@ -34,6 +34,7 @@ import {
     User,
     BaseError,
     PlayerStatus,
+    everySeatJoined,
     GameStatus,
     GameResult,
     validateGameResult,
@@ -62,6 +63,7 @@ import {
     type LobbyScope,
     summarizeUserGames,
     sameGameProgress,
+    movesPlay,
     playersWithDeletedAccount,
     playersWithRenamedSeat,
     type ReplayEdit,
@@ -157,6 +159,10 @@ import {
     loadTournamentSchedule
 } from '../model/storedTournamentSchedule.js'
 import type { GameChangeListener } from '../../games/gameChangeListener.js'
+import {
+    normalizeStoredConfig,
+    type ConfigNormalizerLookup
+} from '../../games/normalizeStoredConfig.js'
 
 const ACTION_CHUNK_SIZE = 200
 // Production Redis uses volatile-lru, which evicts only expiring keys; without an expiry, large
@@ -177,6 +183,7 @@ export class FirestoreGameStore implements GameStore, SiteStatsGameSource {
     private readonly seriesActivity: ActivityCache | undefined
     private readonly siteActivity: ActivityCache | undefined
     private readonly gameChanges: GameChangeListener | undefined
+    private readonly configNormalizer: ConfigNormalizerLookup | undefined
 
     constructor(
         private readonly cacheService: RedisCacheService,
@@ -187,7 +194,8 @@ export class FirestoreGameStore implements GameStore, SiteStatsGameSource {
             titleActivity,
             seriesActivity,
             siteActivity,
-            gameChanges
+            gameChanges,
+            configNormalizer
         }: {
             tournamentCachePrefix?: string
             encoding?: StoredJsonEncoding
@@ -195,6 +203,7 @@ export class FirestoreGameStore implements GameStore, SiteStatsGameSource {
             seriesActivity?: ActivityCache
             siteActivity?: ActivityCache
             gameChanges?: GameChangeListener
+            configNormalizer?: ConfigNormalizerLookup
         } = {}
     ) {
         this.games = firestore.collection('games').withConverter(gameConverter)
@@ -202,6 +211,7 @@ export class FirestoreGameStore implements GameStore, SiteStatsGameSource {
         this.seriesActivity = seriesActivity
         this.siteActivity = siteActivity
         this.gameChanges = gameChanges
+        this.configNormalizer = configNormalizer
         this.tournamentCacheKeys = new TournamentCacheKeys(tournamentCachePrefix)
         this.stateConverter = stateConverter(encoding)
         this.actionChunkConverter = actionChunkConverter(encoding)
@@ -291,6 +301,7 @@ export class FirestoreGameStore implements GameStore, SiteStatsGameSource {
                     return state ? { ...storedGame, state } : storedGame
                 })
             )
+            this.normalizeStoredGameConfig(created)
             await this.recordActivity(undefined, created)
             return created
         } catch (error) {
@@ -387,10 +398,16 @@ export class FirestoreGameStore implements GameStore, SiteStatsGameSource {
             'Game belongs to another attempt at this table'
         )
         const seated = tournamentSeatAccounts(tournament, table.entrantIds)
+        const expectedConfig = normalizeStoredConfig(
+            tournament.rules.titleId,
+            tournamentTableConfig(tournament, table),
+            this.configNormalizer,
+            `tournament ${tournament.id} table ${table.id}`
+        )
         assert(
             game.typeId === tournament.rules.titleId &&
                 game.ownerId === tournament.organizerId &&
-                Value.Equal(game.config, tournamentTableConfig(tournament, table)),
+                Value.Equal(game.config, expectedConfig),
             'Game does not match tournament configuration'
         )
         assert(
@@ -538,6 +555,7 @@ export class FirestoreGameStore implements GameStore, SiteStatsGameSource {
                         return { storedGame, storedGameState: stateToUpdate, storedActions }
                     })
             )
+            this.normalizeStoredGameConfig(written.storedGame)
             await this.recordActivity(undefined, written.storedGame)
             return written
         } catch (error) {
@@ -596,7 +614,7 @@ export class FirestoreGameStore implements GameStore, SiteStatsGameSource {
             if (
                 fieldsToUpdate.status === undefined &&
                 updatedGame.status === GameStatus.WaitingForPlayers &&
-                updatedGame.players.every((player) => player.status === PlayerStatus.Joined)
+                everySeatJoined(updatedGame)
             ) {
                 updatedGame.status = GameStatus.WaitingToStart
                 fieldsToUpdate.status = updatedGame.status
@@ -607,7 +625,7 @@ export class FirestoreGameStore implements GameStore, SiteStatsGameSource {
             if (
                 fieldsToUpdate.status === undefined &&
                 updatedGame.status === GameStatus.WaitingToStart &&
-                updatedGame.players.find((player) => player.status !== PlayerStatus.Joined)
+                !everySeatJoined(updatedGame)
             ) {
                 updatedGame.status = GameStatus.WaitingForPlayers
                 fieldsToUpdate.status = updatedGame.status
@@ -650,6 +668,8 @@ export class FirestoreGameStore implements GameStore, SiteStatsGameSource {
                 async (locks) =>
                     this.runTransaction((transaction) => transactionBody(transaction, locks))
             )
+            this.normalizeStoredGameConfig(updatedGame)
+            this.normalizeStoredGameConfig(existingGame)
             if (updatedFields.length) await this.recordActivity(existingGame, updatedGame)
 
             return [updatedGame, updatedFields, existingGame]
@@ -902,7 +922,7 @@ export class FirestoreGameStore implements GameStore, SiteStatsGameSource {
 
         try {
             const querySnapshot = await this.readQuery(query)
-            const games = querySnapshot.docs.map((doc) => doc.data()) as Game[]
+            const games = querySnapshot.docs.map((doc) => this.normalizeGame(doc.data()))
             this.recordRead('game', games.length)
 
             const ids = games.map((game) => game.id)
@@ -935,7 +955,7 @@ export class FirestoreGameStore implements GameStore, SiteStatsGameSource {
 
         try {
             const querySnapshot = await this.readQuery(query)
-            const found = querySnapshot.docs.map((doc) => doc.data())
+            const found = querySnapshot.docs.map((doc) => this.normalizeGame(doc.data()))
             this.recordRead('game', found.length)
             const games = found.filter(isListedPublicGame)
 
@@ -957,7 +977,7 @@ export class FirestoreGameStore implements GameStore, SiteStatsGameSource {
 
         try {
             const querySnapshot = await this.readQuery(query)
-            const games = querySnapshot.docs.map((doc) => doc.data()) as Game[]
+            const games = querySnapshot.docs.map((doc) => this.normalizeGame(doc.data()))
             this.recordRead('game', games.length)
             return games
         } catch (error) {
@@ -971,12 +991,25 @@ export class FirestoreGameStore implements GameStore, SiteStatsGameSource {
             titleId,
             this.activitySource(this.titleActivity.scope)
         )
-        return { inProgress, recentlyFinished }
+        return {
+            inProgress: inProgress.map((game) => this.normalizeStoredGameConfig(game)),
+            recentlyFinished: recentlyFinished.map((game) => this.normalizeStoredGameConfig(game))
+        }
     }
 
     async findSeriesActivity(seriesId: string): Promise<SeriesActivity> {
         if (!this.seriesActivity) throw new ActivityUnavailableError(seriesId)
-        return this.seriesActivity.read(seriesId, this.activitySource(this.seriesActivity.scope))
+        const activity = await this.seriesActivity.read(
+            seriesId,
+            this.activitySource(this.seriesActivity.scope)
+        )
+        return {
+            open: activity.open.map((game) => this.normalizeStoredGameConfig(game)),
+            inProgress: activity.inProgress.map((game) => this.normalizeStoredGameConfig(game)),
+            recentlyFinished: activity.recentlyFinished.map((game) =>
+                this.normalizeStoredGameConfig(game)
+            )
+        }
     }
 
     async findLobbyRevision(scope: LobbyScope): Promise<ActivityRevision> {
@@ -989,7 +1022,8 @@ export class FirestoreGameStore implements GameStore, SiteStatsGameSource {
         options: LobbyListingsRequest
     ): Promise<LobbyListings> {
         const { cache, scopeId, source } = this.lobbyCache(scope)
-        return cache.listings(scopeId, source, options)
+        const { listings, open } = await cache.listings(scopeId, source, options)
+        return { listings, open: open.map((game) => this.normalizeStoredGameConfig(game)) }
     }
 
     async findLobbyCards(
@@ -999,7 +1033,8 @@ export class FirestoreGameStore implements GameStore, SiteStatsGameSource {
         build: string
     ): Promise<Game[]> {
         const { cache, scopeId, source } = this.lobbyCache(scope)
-        return cache.cards(scopeId, source, list, gameIds, build)
+        const games = await cache.cards(scopeId, source, list, gameIds, build)
+        return games.map((game) => this.normalizeStoredGameConfig(game))
     }
 
     private lobbyCache(scope: LobbyScope) {
@@ -1368,7 +1403,7 @@ export class FirestoreGameStore implements GameStore, SiteStatsGameSource {
 
             const updatedGame = structuredClone(existingGame)
             gameUpdates.updatedAt = updateDate
-            gameUpdates.lastActionAt = gameUpdates.updatedAt
+            if (movesPlay(storedActions)) gameUpdates.lastActionAt = gameUpdates.updatedAt
             this.recordTurnStarts(existingGame, gameUpdates, updateDate)
 
             if (existingState.result !== state.result) {
@@ -1452,6 +1487,7 @@ export class FirestoreGameStore implements GameStore, SiteStatsGameSource {
                 async (locks) =>
                     this.runTransaction((transaction) => transactionBody(transaction, locks))
             )
+            this.normalizeStoredGameConfig(added.updatedGame)
             if (added.storedActions.length)
                 await this.recordActivity(existingGame, added.updatedGame)
             return added
@@ -1543,7 +1579,8 @@ export class FirestoreGameStore implements GameStore, SiteStatsGameSource {
                         return { game, updated }
                     })
             )
-            if (!voided.updated) return voided.game
+            if (!voided.updated) return this.normalizeStoredGameConfig(voided.game)
+            this.normalizeStoredGameConfig(voided.updated)
             await this.recordActivity(voided.game, voided.updated)
             return voided.updated
         } catch (error) {
@@ -1627,7 +1664,8 @@ export class FirestoreGameStore implements GameStore, SiteStatsGameSource {
                         return { game, updated }
                     })
             )
-            if (!rewritten.updated) return rewritten.game
+            if (!rewritten.updated) return this.normalizeStoredGameConfig(rewritten.game)
+            this.normalizeStoredGameConfig(rewritten.updated)
             await this.recordActivity(rewritten.game, rewritten.updated)
             return rewritten.updated
         } catch (error) {
@@ -1786,7 +1824,7 @@ export class FirestoreGameStore implements GameStore, SiteStatsGameSource {
 
             const chunkIndex = action.index % chunkSize
             const chunkAction = chunk.actions[chunkIndex]
-            if (chunkAction.id === action.id) {
+            if (chunkAction?.id === action.id) {
                 chunk.actions.splice(chunkIndex, 1)
                 result.push(chunkAction as StoredAction)
                 chunk.endIndex -= 1
@@ -1948,7 +1986,8 @@ export class FirestoreGameStore implements GameStore, SiteStatsGameSource {
 
             const updatedGame = structuredClone(existingGame) as Game
             gameUpdates.updatedAt = new Date()
-            gameUpdates.lastActionAt = gameUpdates.updatedAt
+            // A supersede only swaps a standing declaration; its replacement is a write of its own.
+            if (replay?.kind !== 'supersede') gameUpdates.lastActionAt = gameUpdates.updatedAt
             this.recordTurnStarts(existingGame, gameUpdates, gameUpdates.updatedAt)
 
             if (existingState.result !== state.result && !state.result) {
@@ -2000,6 +2039,7 @@ export class FirestoreGameStore implements GameStore, SiteStatsGameSource {
                 async (locks) =>
                     this.runTransaction((transaction) => transactionBody(transaction, locks))
             )
+            this.normalizeStoredGameConfig(undone.updatedGame)
             if (undone.undoneActions.length)
                 await this.recordActivity(existingGame, undone.updatedGame)
             return undone
@@ -2563,6 +2603,19 @@ export class FirestoreGameStore implements GameStore, SiteStatsGameSource {
         detachReplayMetadata(game)
         Value.Convert(Game, game)
         Value.Default(Game, game)
+        return this.normalizeStoredGameConfig(game)
+    }
+
+    private normalizeStoredGameConfig(game: Game): Game {
+        const normalized = normalizeStoredConfig(
+            game.typeId,
+            game.config,
+            this.configNormalizer,
+            `game ${game.id}`
+        )
+        if (normalized !== game.config) {
+            game.config = normalized
+        }
         return game
     }
 

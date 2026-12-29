@@ -24,6 +24,7 @@
     import {
         companyActedFor,
         creditedSentence,
+        companyActionPlayer,
         lastActionCredit,
         lastActionPrice,
         lastNotableStep,
@@ -42,6 +43,7 @@
     import { shareSign } from './shareCards.js'
     import RecordText from './RecordText.svelte'
     import HistoryCallout from './HistoryCallout.svelte'
+    import RustedTrains from '../phases/RustedTrains.svelte'
     import { bankBreakCallout, descriptionCallouts } from './historyCallouts.js'
     import { historyBankBreaks, historyStates } from './historyStates.js'
 
@@ -174,15 +176,22 @@
             : trainCards.length
               ? `${description.text} ${trainCards.map((card) => card.name).join(', ')}`
               : (description.afterActorText ?? description.text)
-        const actor =
-            credit?.kind === 'company'
-                ? session.historyCompanyName(credit.companyId)
-                : credit
-                  ? session.getPlayerName(credit.playerId)
-                  : undefined
-        const creditedCompanyId = credit?.kind === 'company' ? credit.companyId : undefined
+        const companyCredit = credit?.kind === 'company' ? credit : undefined
+        const actor = companyCredit
+            ? session.historyCompanyName(companyCredit.companyId)
+            : credit?.kind === 'player'
+              ? session.getPlayerName(credit.playerId)
+              : undefined
+        const creditedCompanyId = companyCredit?.companyId
+        const companyPlayerId = companyCredit && companyActionPlayer(companyCredit, gameState)
         return {
             credit,
+            companyPlayer: companyPlayerId
+                ? {
+                      name: session.getPlayerName(companyPlayerId),
+                      color: session.playerColorValue(companyPlayerId)
+                  }
+                : undefined,
             sentence: creditedSentence(text, actor, labels),
             price: lastActionPrice(action, description),
             payments: isDistributeEarnings(action)
@@ -192,6 +201,7 @@
                 historyPhaseChange(action, session.phaseChangePalette)?.label,
                 description.detail
             ),
+            rustedTrains: description.rustedTrains ?? [],
             detailLines: description.detailLines ?? [],
             trainDefinitionIds: trainCards.length ? [] : (description.trainDefinitionIds ?? []),
             trainAttachments: trainCards.length ? [] : (description.trainAttachments ?? []),
@@ -261,7 +271,15 @@
             </div>
         {/if}
         {#if !session.isViewingHistory && latest}
-            <header class="section-heading"><strong>Last action</strong></header>
+            <header class="section-heading">
+                <strong>Last action</strong>{#if latest.companyPlayer}<span class="company-player"
+                        ><span
+                            class="player-dot"
+                            style:background={latest.companyPlayer.color}
+                            aria-hidden="true"
+                        ></span><strong>{latest.companyPlayer.name}</strong></span
+                    >{/if}
+            </header>
         {:else if session.isViewingHistory && status}<header>
                 <strong>{status}</strong>
             </header>{/if}
@@ -301,6 +319,14 @@
                             >{/if}
                     </p>
                     {#if latest.payments}<p class="detail">{latest.payments}</p>{/if}
+                    {#if latest.rustedTrains.length}<p class="detail">
+                            <RustedTrains
+                                kinds={latest.rustedTrains}
+                                stations={session.mapView.stations}
+                                trainName={(id) => session.trainDepot.trainDefinition(id).name}
+                                {trainColors}
+                            />
+                        </p>{/if}
                     {#if latest.detail}<p class="detail">
                             <RecordText
                                 text={latest.detail}
@@ -341,7 +367,12 @@
                                                 .trainsPerCertificate ?? 1}
                                         colors={trainColors}
                                     /></span
-                                >{/if}{#if consequence.description.value}{` ${consequence.description.value}`}{/if}{#if consequence.detail}{' · '}<RecordText
+                                >{/if}{#if consequence.description.value}{` ${consequence.description.value}`}{/if}{#if consequence.description.rustedTrains?.length}{' · '}<RustedTrains
+                                    kinds={consequence.description.rustedTrains}
+                                    stations={session.mapView.stations}
+                                    trainName={(id) => session.trainDepot.trainDefinition(id).name}
+                                    {trainColors}
+                                />{/if}{#if consequence.detail}{' · '}<RecordText
                                     text={consequence.detail}
                                     privateParts={session.privateSwatchParts}
                                 />{/if}{#each consequence.description.detailLines ?? [] as line, index (index)}<br
@@ -459,6 +490,15 @@
         width: 10px;
         height: 10px;
         border-radius: 50%;
+    }
+    .company-player {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+    }
+    .company-player .player-dot {
+        width: 8px;
+        height: 8px;
     }
     .trains {
         display: inline-flex;

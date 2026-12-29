@@ -1,6 +1,6 @@
 <script lang="ts">
     import { CalledGameEnding } from '@tabletop/frontend-components'
-    import { MachineState } from '@tabletop/koenigrufen'
+    import { FourthKing, kingOf, MachineState } from '@tabletop/koenigrufen'
     import { getGameSession } from '$lib/model/sessionContext.svelte.js'
     import { biddingSince, describeStep, spokenKingName } from '$lib/utils/actionDescription.js'
     import AnnouncementChoices from './AnnouncementChoices.svelte'
@@ -11,7 +11,8 @@
         meinSpielSummary
     } from '$lib/utils/contractText.js'
     import CalledKingBadge from './CalledKingBadge.svelte'
-    import { cardLabel } from '$lib/utils/cardStyle.js'
+    import CardChip from './CardChip.svelte'
+    import DescriptionText from './DescriptionText.svelte'
     import ContractTerms from './ContractTerms.svelte'
     import KingChip from './KingChip.svelte'
     import ContractMenu from './ContractMenu.svelte'
@@ -37,9 +38,16 @@
             : Waiting[state.machineState]
     )
 
+    // Ruleset 3 lets declarer call a King of their own and play alone; the prompt says so then.
+    const mayCallOwnKing = $derived(
+        gameSession.callableKings.some(
+            (king) => king !== FourthKing && gameSession.myHand.includes(kingOf(king))
+        )
+    )
+
     // What led to the state on screen: in History View the step reached, otherwise the latest.
     const stepDescription = $derived(
-        describeStep(gameSession.actions, names, gameSession.cardStyle)
+        describeStep(gameSession.actions, names)
     )
 
     // The bidding since I last spoke, so I need not open the history to see it.
@@ -71,9 +79,15 @@
 
 </script>
 
+{#snippet steps()}{#each stepDescription as step, index (index)}{index > 0 ? '. ' : ''}<DescriptionText
+            description={step}
+        />{/each}{/snippet}
+
 <div class="action-area">
     {#if gameSession.isViewingHistory}
-        <p>{stepDescription.length > 0 ? stepDescription.join('. ') : 'The deal'}</p>
+        <p>
+            {#if stepDescription.length > 0}{@render steps()}{:else}The deal{/if}
+        </p>
     {:else if gameSession.gameCall}
         <CalledGameEnding class="called" />
     {:else if state.result}
@@ -130,7 +144,10 @@
                 />
             </div>
         {:else if state.machineState === MachineState.CallingKing}
-            <p>Call a king. Its holder becomes your secret partner.</p>
+            <p>
+                Call a king. Its holder becomes your secret partner{#if mayCallOwnKing}; call your
+                    own to play alone{/if}.
+            </p>
             <div class="choices">
                 {#each gameSession.callableKings as king (king)}
                     <button
@@ -186,13 +203,12 @@
                 Waiting for {gameSession.getPlayerName(turnPlayerId)}
                 {waitingFor ?? ''}.
             {/if}
-            {#if stepDescription.length > 0}<span class="last">{stepDescription.join('. ')}.</span
-                >{/if}
+            {#if stepDescription.length > 0}<span class="last">{@render steps()}.</span>{/if}
         </p>
     {/if}
     {#each gameSession.timingWarnings as warning (warning.cardId)}
         <p class="timing">
-            <strong>{cardLabel(warning.cardId, gameSession.cardStyle)}:</strong>
+            <CardChip cardId={warning.cardId} />:
             {warning.text}
         </p>
     {/each}
@@ -287,10 +303,6 @@
         font-size: 0.85rem;
         line-height: 1.3;
         color: #f39a8c;
-    }
-
-    .timing strong {
-        color: #ff7a66;
     }
 
     .standing span {

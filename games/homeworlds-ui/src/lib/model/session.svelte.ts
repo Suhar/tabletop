@@ -37,6 +37,8 @@ import {
 } from '@tabletop/homeworlds'
 import { boardView, type BoardView } from '$lib/board/view.js'
 import { tableLayout, type TableLayout } from '$lib/board/layout.js'
+import { lastTurnOf, type LastTurn } from '$lib/board/lastTurn.js'
+import { historyEntries } from '$lib/history/historyEntries.js'
 import {
     chosenPower,
     chosenShip,
@@ -131,14 +133,14 @@ export class HomeworldsGameSession extends GameSession<
     )
 
     // The table seen from straight above rather than from the near side.
-    flatBoard: boolean = $derived(this.preferences.values.flatBoard)
+    topDownView: boolean = $derived(this.preferences.values.topDownView)
 
-    toggleFlatBoard() {
+    toggleTopDownView() {
         this.moveInterrupter?.interrupt()
-        this.preferences.set({ flatBoard: !this.flatBoard })
+        this.preferences.set({ topDownView: !this.topDownView })
     }
 
-    view: BoardView = $derived(boardView(this.flatBoard))
+    view: BoardView = $derived(boardView(this.topDownView))
 
     // The map's line laid 45° flatter, favouring a wide screen over a tall one.
     wideMap: boolean = $derived(this.preferences.values.wideMap)
@@ -204,6 +206,8 @@ export class HomeworldsGameSession extends GameSession<
             this.boardBox
         )
     )
+
+    lastTurn: LastTurn = $derived(lastTurnOf(historyEntries(this.actions)))
 
     // The selection is the player's who made it: in hotseat the other player never inherits it.
     private selectionOwner: string | undefined = $state(undefined)

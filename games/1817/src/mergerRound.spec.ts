@@ -11,6 +11,7 @@ import {
     trainsOwnedBy,
     treasuryPoolId,
     type EighteenXXState,
+    type SellConvertedShares,
     type Train,
     presidentOf
 } from '@tabletop/18xx'
@@ -74,7 +75,12 @@ describe('the merger round', () => {
     it('follows an operating round and offers each company in operating order', () => {
         const play = mergerRound()
         expect(EighteenSeventeenConversionRounds.companyId(play.state)).toBe('BA')
-        expect(play.valid('blair')).toEqual(['ConvertCompany', 'PassMerger', 'SetRunInstruction'])
+        expect(play.valid('blair')).toEqual([
+            'ConvertCompany',
+            'PassMerger',
+            'SetRunInstruction',
+            'SetMergerAutopass'
+        ])
         passOn(play)
         expect(EighteenSeventeenConversionRounds.companyId(play.state)).toBe('PLE')
         passOn(play)
@@ -143,25 +149,27 @@ describe('conversion', () => {
         expect(play.valid('alex')).toEqual([
             'SellConvertedShares',
             'PassConvertedShares',
-            'SetRunInstruction'
+            'SetRunInstruction',
+            'SetMergerAutopass'
         ])
         const before = structuredClone(play.state)
         expect(() =>
             play.act('SellConvertedShares', { companyId: 'BA', shares: 1, expectedProceeds: 100 })
         ).toThrow()
+        const sale: SellConvertedShares = {
+            id: 'converted-sale',
+            gameId: play.game.id,
+            source: ActionSource.User,
+            playerId: 'alex',
+            type: 'SellConvertedShares',
+            companyId: 'BA',
+            shares: 1,
+            expectedProceeds: 110
+        }
         const result = play.engine.executeCanonicalAction({
             game: play.game,
             state: before,
-            action: {
-                id: 'converted-sale',
-                gameId: play.game.id,
-                source: ActionSource.User,
-                playerId: 'alex',
-                type: 'SellConvertedShares',
-                companyId: 'BA',
-                shares: 1,
-                expectedProceeds: 110
-            }
+            action: sale
         })
         const sold = result.updatedState
         expect(sharesOwned(sold, 'BA', player('alex'))).toBe(0)
@@ -241,7 +249,8 @@ describe('mergers', () => {
             'ConvertCompany',
             'MergeCompanies',
             'PassMerger',
-            'SetRunInstruction'
+            'SetRunInstruction',
+            'SetMergerAutopass'
         ])
         play.act('MergeCompanies', { companyId: 'BA', targetId: 'PLE' })
         expect(getCompany(play.state, 'BA').shareCount).toBe(10)

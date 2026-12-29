@@ -20,7 +20,11 @@ Königrufen follows the Austrian rules as Pagat (pagat.com) and the German and E
 
 - Declarer either gives up, paying the game to each opponent, or takes a half and plays alone against three; Kontra is not allowed then (Wikipedia).
 - In Solorufer the untouched talon counts for the opponents unless the called King is in it; then that half belongs to the declarer (Wikipedia).
-- With three Kings declarer may call "the fourth King" without naming its suit; with all four there is no King to call.
+
+## Calling a King
+
+- **Declarer may call a King of their own** (Pagat; user ruling 2026-12-16, ruleset 3) and then plays alone against three, paid by or paying each of them, though nobody knows it until that King is played. The Upper Austrian Tarockcup rules forbid this, and German Wikipedia calls the ban a house rule of some tables.
+- With exactly three Kings declarer may also call "the fourth King" without naming its suit. With all four, declarer must name one of their own; "the fourth King" is not allowed then (Pagat), and a player holding all four may still bid a King-calling contract.
 
 ## Laying away
 
@@ -45,8 +49,18 @@ Königrufen follows the Austrian rules as Pagat (pagat.com) and the German and E
 - **Trischaken talon by trick** (house rule, a game option, off by default): instead, as each of the first six tricks is won, the top card of the talon is shown to everyone and goes into that trick's winner's pile, so the talon is gone after the sixth trick. Each card is given by a System Action (`GiveTalonCard`) that reveals it, so the play that completes one of those tricks cannot be undone once it is shown. Games created before the option existed play the standard rule.
 - **The game ends** after the chosen number of times around; the highest score wins, and a tie for highest is a draw between those players.
 
+## Trull house rules (game options)
+
+Three options, all off by default and absent from games created before they existed. They are read from the game's config when a trick is completed and when a hand is scored, so they need no ruleset.
+
+- **Emperor Trick**: if Sküs, Mond and Pagat are all played to one trick, the Pagat wins it. It applies wherever a trump would win the trick, in every contract; in the colour games a suit card that wins a suit lead still wins.
+- **Mondfang**: 1 point, silent only, for the side whose Sküs wins a trick holding the other side's Mond. A partner's Mond does not count, and in an Emperor Trick the Pagat, not the Sküs, takes the Mond.
+- **Sküsfang**: 2 points, silent only, for the side that wins a trick holding the other side's Sküs. Only the Emperor Trick can do that, so the option needs it: the new-game form greys Sküsfang out until the Emperor Trick is on, and Sküsfang never counts without it.
+- Both bonuses score like the other silent bonuses: for the capturing side, doubled in Solorufer and Solodreier, not at all in negative games, Trischaken or the colour games, and not beside a Valat. They cannot be announced or doubled.
+
 ## Rulesets
 
 A game keeps the rules it was started under, so its recorded Actions replay as they were played. The State's `rules` holds the ruleset; games started before it existed have none and play ruleset 1.
 
-- **Ruleset 2** (2026-12-08): a colour-game player without the suit led must play a trump; a seat with priority may hold with any bid of equal value, and everyone else must bid a higher value; a player with nothing to announce passes at once; a Valat counts announced bonuses beside it. Ruleset 1 had colour-game players hold trumps back while suit cards remained, compared bids by rank, waited for every announcer, and let a Valat replace every other bonus. The UI's descriptions give ruleset 2.
+- **Ruleset 2** (2026-12-08): a colour-game player without the suit led must play a trump; a seat with priority may hold with any bid of equal value, and everyone else must bid a higher value; a player with nothing to announce passes at once; a Valat counts announced bonuses beside it. Ruleset 1 had colour-game players hold trumps back while suit cards remained, compared bids by rank, waited for every announcer, and let a Valat replace every other bonus.
+- **Ruleset 3** (2026-12-16): declarer may call a King of their own and play alone, and a player holding all four Kings may bid a King-calling contract. Ruleset 2 allowed only Kings declarer did not hold, so a player with all four could not bid one. The UI's descriptions give ruleset 3.

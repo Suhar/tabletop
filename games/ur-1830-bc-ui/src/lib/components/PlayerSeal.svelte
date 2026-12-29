@@ -1,4 +1,5 @@
 <script lang="ts">
+    import Crown from './Crown.svelte'
     import type { Color } from '@tabletop/common'
     import { Ink, SealFill, SealInk } from '$lib/utils/palette.js'
     import { KINGDOMS, type KingdomId, type LandHolding, type NationId } from '@tabletop/ur-1830-bc'
@@ -53,7 +54,7 @@
                     <OwnershipMarker x={0} y={0} size={38} {color} />
                 </svg>
             {/if}
-            {name}
+            <span class="name-text" title={name}>{name}</span>
         </span>
         {#if primogeniture}
             <span class="pottage" title="Primogeniture">mess of pottage</span>
@@ -105,7 +106,7 @@
                             <svg viewBox={shape.viewBox} class="shape" aria-hidden="true">
                                 <path d={shape.outline} fill="currentColor"></path>
                             </svg>
-                            {#if state.monarch}<span aria-hidden="true">♛</span>{/if}
+                            {#if state.monarch}<Crown />{/if}
                             <span class="state-name">{name}</span>
                             <b>{state.held}</b>
                         </li>
@@ -155,9 +156,12 @@
         display: flex;
         justify-content: space-between;
         align-items: center;
+        gap: 8px;
         padding-top: 4px;
     }
+    /* A long name gives way to the mess of pottage: it ends in an ellipsis, the badge stays whole. */
     .name {
+        min-width: 0;
         display: flex;
         align-items: center;
         gap: 8px;
@@ -174,7 +178,14 @@
         white-space: nowrap;
         color: var(--seal-ink);
     }
+    .name-text {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
     .pottage {
+        flex: none;
+        white-space: nowrap;
         font-size: 11px;
         font-weight: 700;
         background: var(--ur-shell);
@@ -232,9 +243,12 @@
         line-height: 18px;
         color: color-mix(in srgb, var(--seal-ink) 70%, transparent);
     }
+    /* Packed to the top: the label beside them runs to two lines, and a single row of pills
+       would otherwise stretch to its height. */
     .states {
         display: flex;
         flex-wrap: wrap;
+        align-content: flex-start;
         gap: 4px;
         margin: 0;
         padding: 0;
@@ -288,6 +302,7 @@
     .titles {
         display: flex;
         flex-wrap: wrap;
+        align-content: flex-start;
         gap: 4px;
         font-size: 12px;
         font-weight: 700;

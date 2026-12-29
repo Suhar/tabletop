@@ -1,5 +1,6 @@
 <script lang="ts">
     import { Card, Hr, Button, Modal, Spinner, type ButtonProps } from 'flowbite-svelte'
+    import { AnnotationSolid } from 'flowbite-svelte-icons'
     import {
         Game,
         GameStatus,
@@ -13,17 +14,22 @@
         gameStallLevel,
         GameStallLevel,
         gamePaceOf,
+        playersWaitForEachOther,
+        isReadyToStart,
         lastMoveAt,
         ownerMayDeleteGame,
         ownerMayStartEarly,
         joinedSeats,
         playerCountsText,
-        stalledGameEndsAt
+        stalledGameEndsAt,
+        picturedChoices,
+        unsuitedChoices
     } from '@tabletop/common'
-    import { awaitedFromUserNonHotseat, type UserAwaited } from '$lib/utils/dashboardGames'
+    import { awaitedByOthers, type UserAwaited } from '$lib/utils/dashboardGames'
     import { bgStatsPlayUrl } from '$lib/utils/bgStats'
+    import { browserTimeZone } from '$lib/utils/timeZones'
     import { recordedFinalScores } from '$lib/utils/gameScores'
-    import { gameCardOptions } from '$lib/utils/gameOptions'
+    import { gameCardOptions, unsuitedChoiceText } from '$lib/utils/gameOptions'
     import { gameCardAppearance } from '$lib/utils/gameCardAppearance'
     import {
         activePlayerText,
@@ -41,11 +47,12 @@
     import DeleteModal from './DeleteModal.svelte'
     import GameProgressBar from './GameProgressBar.svelte'
     import CopyGameLinkButton from './CopyGameLinkButton.svelte'
-    import { GameEditForm } from '@tabletop/frontend-components'
+    import { OptionPicture, GameEditForm } from '@tabletop/frontend-components'
     import { getAppContext } from '$lib/stores/appContext.svelte'
     import { m } from '$lib/paraglide/messages'
     import { getLocale } from '$lib/paraglide/runtime'
     import RichMessage from './RichMessage.svelte'
+    import { toast } from 'svelte-sonner'
 
     const HIGHLIGHT_CLASS = { active: 'text-orange-400', winner: 'text-blue-400', none: '' }
     const ending = { border: '!border-red-600', label: 'text-red-500', value: 'text-red-400' }
@@ -80,10 +87,14 @@
         class?: string
     } = $props()
 
-    let { libraryService, authorizationService, gameService } = getAppContext()
-    let titlesById = $derived(libraryService.titlesById)
-    let title = $derived.by(() => titlesById[game.typeId])
-    let loading = $derived(libraryService.loading)
+    let { catalogService, libraryService, authorizationService, gameService, unreadChats } =
+        getAppContext()
+    let hasUnreadChat = $derived(unreadChats.hasUnread(game.id))
+    let catalogEntry = $derived(catalogService.getEntry(game.typeId))
+    let metadata = $derived(catalogEntry?.metadata)
+    let thumbnailUrl = $derived(catalogEntry?.thumbnailUrl)
+    let loading = $derived(catalogService.loading)
+    let title = $derived(libraryService.getTitle(game.typeId))
 
     let editing = $state(false)
     let continuing = $state(false)
@@ -129,12 +140,13 @@
     let canEdit = $derived(!game.tournament && !loading && isOwnedByMe && !game.parentId && isOpen)
 
     let startsEarly = $derived(
-        title !== undefined && ownerMayStartEarly(game, title.info.metadata.minPlayers)
+        metadata !== undefined && ownerMayStartEarly(game, metadata.minPlayers)
     )
     let canStart = $derived(
-        !game.tournament &&
-            isOwnedByMe &&
-            (game.status === GameStatus.WaitingToStart || startsEarly)
+        !game.tournament && isOwnedByMe && (isReadyToStart(game) || startsEarly)
+    )
+    let choicesAgainstEarlyStart = $derived(
+        unsuitedChoices(catalogEntry?.configOptions ?? [], game.config, [joinedSeats(game)])
     )
     let confirmEarlyStart = $state(false)
     let canPlay = $derived(isMine && game.status === GameStatus.Started)
@@ -165,7 +177,7 @@
             : startCountdownText(autoStartAt, secondClock.now.getTime())
     )
 
-    let awaited = $derived(awaitedFromUserNonHotseat(game, sessionUser?.id))
+    let awaited = $derived(awaitedByOthers(game, sessionUser?.id))
     const AWAITED_BADGES: Record<UserAwaited, () => string> = {
         answer: m.games_card_answer_request,
         turn: m.games_card_your_turn
@@ -180,8 +192,8 @@
     let stallColor = $derived(stallColors[stallLevel])
 
     let gamePace = $derived(paceTexts(gamePaceOf(game).pace))
-    let pacedOpen = $derived(isOpen && !game.hotseat)
-    let pacedStarted = $derived(game.status === GameStatus.Started && !game.hotseat)
+    let pacedOpen = $derived(isOpen && playersWaitForEachOther(game))
+    let pacedStarted = $derived(game.status === GameStatus.Started && playersWaitForEachOther(game))
     let hostName = $derived(pacedOpen ? ownerName(game) : undefined)
     let activePlayer = $derived(activePlayerText(game, sessionUser?.id))
     let paceWarning = $derived(pacedStarted ? lastMovePaceWarning(game, currentTime) : undefined)
@@ -262,22 +274,32 @@
         onstart?.(game)
     }
 
-    function editGame(event: Event) {
+    async function openTitleModal(event: Event, open: () => void) {
         event.stopPropagation()
-        if (loading) {
+        const loaded = await libraryService.loadTitle(game.typeId, { priority: true })
+        if (!loaded) {
+            toast.error(m.games_page_load_failed())
             return
         }
-        editing = true
+        open()
+    }
+
+    function editGame(event: Event) {
+        return openTitleModal(event, () => {
+            editing = true
+        })
     }
 
     function continueGame(event: Event) {
-        event.stopPropagation()
-        continuing = true
+        return openTitleModal(event, () => {
+            continuing = true
+        })
     }
 
-    async function onContinued(next: Game) {
+    async function onSaved(saved: Game) {
+        editing = false
         continuing = false
-        if (next.status === GameStatus.Started) await goto(`/game/${next.id}`)
+        if (saved.status === GameStatus.Started) await goto(`/game/${saved.id}`)
     }
 
     async function deleteGame(event: Event) {
@@ -359,10 +381,20 @@
         }
     }
 
-    let finalScores = $derived(recordedFinalScores(game, title?.info.metadata))
-    let bgStatsUrl = $derived(bgStatsPlayUrl(game, title?.info.metadata, sessionUser))
+    let finalScores = $derived(recordedFinalScores(game, metadata))
+    let bgStatsUrl = $derived(bgStatsPlayUrl(game, metadata, sessionUser, browserTimeZone()))
+    // Once a Game has started, its table shows what it is played on.
+    let pictures = $derived(
+        game.status === GameStatus.WaitingForPlayers || game.status === GameStatus.WaitingToStart
+            ? picturedChoices(
+                  catalogEntry?.configOptions ?? [],
+                  game.config ?? {},
+                  catalogEntry?.choicePictures
+              )
+            : []
+    )
     let displayableConfigs = $derived(
-        gameCardOptions(game.config ?? {}, title?.info.configurator ?? [])
+        gameCardOptions(game.config ?? {}, catalogEntry?.configOptions ?? [])
     )
 </script>
 
@@ -403,12 +435,12 @@
 >
     <div class="flex flex-col">
         <div class="flex flex-row">
-            <div class="shrink-0">
-                {#if title}
+            <div class="relative shrink-0">
+                {#if thumbnailUrl}
                     <img
                         class="h-[80px] w-[80px] object-contain"
                         alt={m.games_card_cover_alt()}
-                        src={title.info.thumbnailUrl}
+                        src={thumbnailUrl}
                     />
                 {:else if loading}
                     <div
@@ -417,6 +449,15 @@
                     ></div>
                 {:else}
                     <div class="h-[80px] w-[80px]"></div>
+                {/if}
+                {#if hasUnreadChat}
+                    <span
+                        class="absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-red-600 text-white shadow-sm ring-2 ring-gray-800"
+                        title={m.games_card_unread_chat()}
+                    >
+                        <AnnotationSolid class="h-3 w-3" aria-hidden="true" />
+                        <span class="sr-only">{m.games_card_unread_chat()}</span>
+                    </span>
                 {/if}
             </div>
             <div class="min-w-0 pl-4 pr-2 py-0 w-full">
@@ -554,8 +595,7 @@
                                     class="text-gray-600"
                                     style="font-size:.7rem; line-height:.8rem"
                                 >
-                                    {title?.info.metadata.name ??
-                                        (loading ? '' : m.games_card_unknown_game())}
+                                    {metadata?.name ?? (loading ? '' : m.games_card_unknown_game())}
                                 </div>
                                 <div class="text-xs text-gray-400">
                                     {game.playerCounts
@@ -686,6 +726,9 @@
                 out:slide={{ axis: 'y', duration: 400 }}
             >
                 <div in:fade={{ duration: 400 }} out:fade={{ duration: 75 }}>
+                    {#each pictures as { name, picture } (picture.url)}
+                        <div class="mb-4"><OptionPicture {picture} {name} /></div>
+                    {/each}
                     <div class="flex flex-col text-sm">
                         <div class="flex flex-row justify-between">
                             <div class="text-xs font-semibold">
@@ -909,22 +952,31 @@
         outsideclose
         onclick={(e) => e.stopPropagation()}
     >
-        <p class="font-medium text-gray-200">
-            {m.games_card_start_early_question({ joined: joinedSeats(game), seats: totalSeats })}
-        </p>
-        <p class="mt-2 text-sm text-gray-400">{m.games_card_start_early_detail()}</p>
+        {#each choicesAgainstEarlyStart as choice (choice.optionId)}
+            <p class="font-medium text-gray-200">{unsuitedChoiceText(choice)}</p>
+        {:else}
+            <p class="font-medium text-gray-200">
+                {m.games_card_start_early_question({
+                    joined: joinedSeats(game),
+                    seats: totalSeats
+                })}
+            </p>
+            <p class="mt-2 text-sm text-gray-400">{m.games_card_start_early_detail()}</p>
+        {/each}
         <div class="mt-4 flex justify-end gap-2">
             <Button size="sm" color="light" onclick={() => (confirmEarlyStart = false)}
-                >{m.cancel()}</Button
+                >{choicesAgainstEarlyStart.length > 0 ? m.close() : m.cancel()}</Button
             >
-            <Button size="sm" color="primary" onclick={beginGame}
-                >{m.games_card_start_game()}</Button
-            >
+            {#if choicesAgainstEarlyStart.length === 0}
+                <Button size="sm" color="primary" onclick={beginGame}
+                    >{m.games_card_start_game()}</Button
+                >
+            {/if}
         </div>
     </Modal>
 {/if}
 
-{#if editing}
+{#if editing && title}
     <Modal
         bind:open={editing}
         size="xs"
@@ -934,15 +986,11 @@
         dismissable={false}
         onclick={(e) => e.stopPropagation()}
     >
-        <GameEditForm
-            {game}
-            oncancel={() => (editing = false)}
-            onsave={(game) => (editing = false)}
-        />
+        <GameEditForm {game} {title} oncancel={() => (editing = false)} onsave={onSaved} />
     </Modal>
 {/if}
 
-{#if continuing}
+{#if continuing && title}
     <Modal
         bind:open={continuing}
         size="xs"
@@ -954,8 +1002,9 @@
     >
         <GameEditForm
             continueFrom={game}
+            {title}
             oncancel={() => (continuing = false)}
-            onsave={onContinued}
+            onsave={onSaved}
         />
     </Modal>
 {/if}

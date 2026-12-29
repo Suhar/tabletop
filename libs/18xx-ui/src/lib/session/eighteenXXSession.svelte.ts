@@ -46,7 +46,7 @@ import {
     type ReplayStepResolution,
     type UndoneAction
 } from '@tabletop/frontend-components'
-import { ReplayModule } from './replayModule.svelte.js'
+import { ReplayModule, type ReplayRuns } from './replayModule.svelte.js'
 import {
     HistoricalMaps,
     type HistoricalMapState,
@@ -137,6 +137,7 @@ import type {
     MarketMarker,
     TitlePrivateAction,
     PrivateTokenPresentation,
+    TitleFact,
     TitleOperatingStep,
     TitlePresentation
 } from './titlePresentation.js'
@@ -1354,6 +1355,10 @@ export class EighteenXXSession<
     companyInitials(companyId: string) {
         return this.companyNameVariants(companyId).initials
     }
+    /** The facts a company's card shows with its figures: the title's, and any of the round's. */
+    companyCardFacts(companyId: string): readonly TitleFact[] {
+        return this.presentation.companyFacts?.(this.gameState, companyId) ?? []
+    }
     companyFullName(companyId: string) {
         return this.companyNameVariants(companyId).full
     }
@@ -1530,4 +1535,9 @@ export type MapLocationFollowUp = {
 }
 
 export type EighteenXXSessionView = GameSessionView<EighteenXXState, HydratedEighteenXXState> &
-    Omit<EighteenXXSession, keyof GameSession<EighteenXXState, HydratedEighteenXXState>>
+    Omit<
+        EighteenXXSession,
+        keyof GameSession<EighteenXXState, HydratedEighteenXXState> | 'replay'
+    > & {
+        readonly replay: ReplayRuns
+    }

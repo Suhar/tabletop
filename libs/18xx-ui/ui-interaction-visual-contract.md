@@ -85,9 +85,7 @@ The library's annotations do not intercept pointer input. A whole-tile SVG expos
 an accessible name; the group artwork relies on its containing SVG/host for naming.
 Optional inventory counts appear beside cards and in inspection details. The host
 supplies counts; filtering, rotating, and browsing never consume or return pieces.
-The separate `apps/18xx-playground` development app selects complete TOP, standard
-1889, or beginner 1889 sets. It owns game imports and title integration/browser
-tests; this shared package has no game dependencies or imports.
+This shared package has no game dependencies or imports; title UIs supply their sets.
 
 ## Verification scenarios
 
@@ -193,9 +191,10 @@ the player may make it; its staging is the shared track selection, so Undo backs
 lay's. A halt (a town node marked `halt`) prints as a grey stop outlined in ink; where its
 layout gives a `haltSymbol`, the sign stands in a value badge in place of a value, and a halt
 prints no value otherwise. A train a company runs without owning it, as 1860's insolvent
-companies lease the bank's smallest, carries a "leased" tag in the run panel. A company train's
-price field takes the steps and bounds of the transfer rules' price range, as 1860's multiples
-of £10.
+companies lease the bank's smallest, carries a "leased" tag in the run panel. The price
+field for a company's purchase, whether a train, a private, a company or a station token, takes
+the steps and bounds of the transfer rules' price range, as 1860's multiples of £10, and its
+maximum is never more than the company can fund, so the field's arrows stop there.
 
 A town on through track without a set position stands at its line's middle, unless
 other track on the tile runs within 12 units of that point, as where an 1862 small
@@ -429,8 +428,10 @@ Enable button. Selecting Autobuy extends the same line, wrapping only when the p
 with a chevron and a bordered tray that reads as one clause: a single company
 token that opens a popover list of companies and shows a "?" until one is
 chosen, then "from" and a preferred pool segment listing only pools the title's
-purchase rules let the player buy from (or the pool's name when the company's
-shares sit in one pool), "until" and a Float / I own goal segment with a
+purchase rules let the player buy from and where current cash and the ownership
+ceiling leave the player able to buy at least one share, all of one certificate size
+(or the pool's name when
+only one pool qualifies), "until" and a Float / I own goal segment with a
 share stepper bounded to one more than the player holds up to the smaller of
 the ordinary ownership ceiling and what the player could buy by spending
 current cash on the preferred pool while it holds shares, or otherwise on the
@@ -472,7 +473,7 @@ keeping its position snapshot, so a different change it had not yet reported
 stops it again at once. After Undo takes back a turn the instruction played, the reason
 is "its turn was undone" and the link is "Resume". The goal
 segment offers Float only for a company that has not floated, and Autobuy omits a
-floated company with no reachable share goal.
+company, floated or not, with no such pool.
 
 The toggle's selected kind, company, pool, goal, count, then-pass and ignored-stop values are
 local component UI state. They are not staged selections: they are never
@@ -556,6 +557,32 @@ While any Run Instruction is declared, the session solves before it submits ever
 attaches the runs its effects need (see `research/18xx/run-instructions-design.md`). The session
 is busy while it solves, so the table disables its controls and holds incoming updates until the
 Action is submitted.
+
+### Merger autopass
+
+1817 and 18USA add two rows to the instruction bar after Autorun, Mergers and then Sales, during
+the merger and acquisition rounds only, for a live seated player who may declare the autopass,
+and while one is declared for them. History
+hides them with the rest of the bar, and ordinary local hotseat play leaves them out unless the
+client is viewing as a non-active player. Each row is a pill like Autorun's: an uppercase label
+as wide as "Mergers", muted until any of its choices is on, a token for each railway the viewer
+presides in operating order, a thin divider, and one chip for the choices about other players'
+companies: Trades in Mergers (pass on every converted company's shares) and Bids in Sales (pass
+in every acquisition auction). A company token in Mergers passes its turn to convert or merge; in
+Sales it keeps the company off the market. Tokens and chips are styled as Autorun's tokens, an on
+chip in the text color with a green outline. Each press declares the whole choice at once,
+leaving out companies the viewer no longer presides, and the token or chip changes when the
+declaration lands; controls disable while the session is busy. Turning off the last choice
+cancels the autopass. A "?" after each pill explains its row and that the choices last until
+the acquisition round ends.
+
+The autopass stops passing one choice and hands it back when Trades could cost the viewer a
+presidency, or when they undo one of its passes. The row of that choice then shows "› <choice>
+autopass stopped: <reason>" in the stop notice style, with an underlined "Resume" that turns the
+choice back on unless the threatened decision still waits on them. Changing any choice clears
+the notice. An autopass declared before these choices existed shows every choice on; once it
+stops, every choice shows off, its notice sits in the Mergers row, and Resume turns every choice
+back on.
 
 ### Live maps in finance examples
 
@@ -1129,6 +1156,13 @@ president offers the company for sale (the button giving its opening bid) or kee
 While it is auctioned the panel names how it came up for sale and the high bid; the bidder
 stages an amount with the shared bid control, starting at the minimum and limited to what
 their companies could pay, with the companies that could pay it named, and bids or passes.
+The president of the company for sale may bid only the minimum, so their line gives what
+their companies could pay and that they bid the minimum each time, or the increment over the
+high bid once there is one. Below it every player sees who can buy: each bidder's place in
+the bidding, the tokens of their companies that could pay the minimum, and the most any could
+pay, the president's row adding the same rule on a line of its own; Every company lists what
+each could pay. While a company is on offer or for sale, each company card that could pay
+for it notes beneath its figures what it could pay for that company.
 The staged amount resets when the bidding changes. The winner chooses the paying company
 from a card for each that could. The buyer's card then heads the panel, noting what it paid
 and the loans it took on and repaid, and it takes loans, repays loans it took on, and
@@ -2143,7 +2177,7 @@ A title's location power with a `stationStepLabel` (1832's Port and Cotton token
 
 Entering station placement with no legal token/location choice automatically finishes the step. This uses full placement validation, including available tokens, costs, connectivity, reservations and the title’s placement limit.
 
-Earnings choices are direct-submit cards. Each shows per-share dividends, retained income, recipient payments and market-price movement before selection. Clicking Pay, Half-pay or Withhold commits the existing validated action immediately; there is no confirmation or manual selection to unwind afterward.
+Earnings choices are direct-submit cards. Each shows per-share dividends, retained income, recipient payments and market-price movement before selection. The movement draws one arrow for each step the payout moves the price: → for a rise, a red ↓ for a fall, and “stays at” with the price when it does not move. Clicking Pay, Half-pay or Withhold commits the existing validated action immediately; there is no confirmation or manual selection to unwind afterward.
 
 Leaving RunningTrains, including Undo, restores the viewport saved before its
 first automatic route focus. The saved view belongs to that company's running
@@ -2404,7 +2438,7 @@ Private train powers use the same colored train-and-price buttons as ordinary tr
 
 Private tile powers reuse the ordinary map mask, focus, staged tile picker, rotation, cost chip, cancel and accept controls. A sole power is auto-selected; multiple powers require a manual choice. The selected private's construction terms supply legal locations, definitions, payer and connectivity, and acceptance submits LayPrivateTile rather than an ordinary track action. Private construction takes precedence over normal route/station interaction while active. Cancel clears the tile preview; Undo clears manual tile/power selection before reverting a committed action and skips auto-selected power stages. 1889's Mitsubishi Ferry prompt is “Place the port tile”; Ehime Railway uses “Place a tile in Ohzu”, both in sentence case. Committing or undoing retains the existing session reset and map animation lifecycle.
 
-The OR strip exposes optional Buy privates (Buy Hunslet in TOP) and Use privates buttons only when their actions are available. At panel widths from 481px to 720px, two available buttons collapse into a Privates popover with the same choices; a sole available action stays direct. At 480px or less the steps take the full width and the available buttons move, uncollapsed, to a row of their own centred beneath them; the row is absent when no private action is available, and an open popover closes when its button is hidden. At 420px or less step labels tighten their letter-spacing so every label fits at 320px. Verification is automated in the playground's table spec, which crosses 480px with the popover open. The popover closes on selection, outside click, or Escape. Use privates is a manual session selection sharing the purchase chooser's lifetime and Undo handling. It reveals the existing private-power controls and suppresses the ordinary OR action prompt until dismissed; required private-power windows remain visible independently.
+The OR strip exposes optional Buy privates (Buy Hunslet in TOP) and Use privates buttons only when their actions are available. At panel widths from 481px to 720px, two available buttons collapse into a Privates popover with the same choices; a sole available action stays direct. At 480px or less the steps take the full width and the available buttons move, uncollapsed, to a row of their own centred beneath them; the row is absent when no private action is available, and an open popover closes when its button is hidden. At 420px or less step labels tighten their letter-spacing so every label fits at 320px. Verification is manual, crossing 480px with the popover open. The popover closes on selection, outside click, or Escape. Use privates is a manual session selection sharing the purchase chooser's lifetime and Undo handling. It reveals the existing private-power controls and suppresses the ordinary OR action prompt until dismissed; required private-power windows remain visible independently.
 
 ### Operating income projection
 
@@ -2630,8 +2664,7 @@ fling included; a swipe that starts with it at its edge moves the table instead,
 ways, until the finger lifts (`chainSidewaysScroll`). This holds whenever its content is
 wider than it; content that fits leaves touch native. The operating-order chips'
 `overscroll-behavior-x: contain` still keeps trackpad and wheel scrolling inside them.
-Verification: `tests/table.spec.ts` in the 18xx playground (sheet tab on a phone); a
-real iPhone swipe is manual.
+Verification is manual, including a real iPhone swipe.
 
 Below 1024px the stacked view tabs and the sidebar tabs are the two panes of one
 `TabWorkspace`; the sidebar is its fixed pane. Neither pane splits or drags tabs,
@@ -2893,8 +2926,8 @@ live map. A run with no routes has nothing to show and is not a control, here or
 A line gives everything the grouped history's entry does, with table-wide events called out
 below it; a System Action that nothing describes has no line. Both histories and the Log read
 one `TableHistory`, which replays the recorded states once for each displayed state, while
-History is open or Log is showing. Verification: `historyLines.spec.ts`, `privateCardAuction.svelte.spec.ts`,
-`tableLayouts.svelte.spec.ts`, and `pane-preferences.spec.ts` in the 18xx playground.
+History is open or Log is showing. Verification: `historyLines.spec.ts`, `privateCardAuction.svelte.spec.ts`
+and `tableLayouts.svelte.spec.ts`.
 
 Stats is an optional tab charting each player's wealth: one point for the starting
 cash, then one at the end of each finished round (opening, stock, operating and the
@@ -3212,7 +3245,18 @@ These interactions came with 1822 and are available to any title whose rules sel
   boxes, or their reserved bids in an opening auction, the same figure the auction panel calls
   Reserved. A player with none shows no line. Companies never bid, so they have none.
 - **Bid boxes on the board.** A title may draw its boxes as a board panel: every box and bid,
-  with no controls.
+  with no bidding controls.
+- **What is still to come.** Beside each kind of box, **N more in the stack** lists the stack in
+  the order its lots will enter the boxes, under the heading, and hides it when pressed again; in
+  the action panel and on the board alike, where the panel, list included, scales as a whole to
+  fit its area and keeps its layout at every screen width. A title that deals each box from its
+  own stack lists each apart, and names the lots taken out during setup beneath them.
+- **Upcoming tokens.** A title may give a panel of its boxes each lot's small mark, as its
+  token. The panel then lines each stack up under its row of boxes, labelled Upcoming, as players
+  lay a stack's tokens out by the board: one mark per lot in the order the stack deals them,
+  wrapping under the first mark. A mark names its lot on hover; on touch, **N more in the
+  stack** names them all. A stack per box lines up apart, labelled with its box; an empty stack
+  shows nothing.
 - **Printed connections.** A layout may print a track as a spike from its hex side, also one
   that runs from side to side, which is spiked at its first side pointing toward the hex's
   middle; or leave it undrawn where the
@@ -3388,16 +3432,15 @@ these changes when its UI Artifact is republished.
 
 ### Verification scenarios
 
-`apps/18xx-playground/tests/stockMenu.spec.ts` sells a share, undoes and redoes it, and
-checks that Undo keeps its place while disabled. `apps/18xx-playground/tests/replay.spec.ts`
-verifies multi-action Undo followed by a different Action, the repurposed `Replay` button
-and popover (click, long press, right-click, and `ArrowDown`), prefix replay through a
-chosen step, blocked/disabled states, clear, the Redo list (long press on `Redo`, skipping a
-step, and redoing through a step), and the `Undo actions` popover (long press,
-right-click, `ArrowDown`, `Escape`, outside press, closing on second click/Enter without
-undoing, local-selection gating, multi-player actor dot and name, and multi-action undo).
-`tableHeaderWidth.spec.ts` covers the header's width with both buttons. Redo/Replay with
-Restart turn showing on a phone-width header is checked by hand.
+Checked by hand: selling a share, undoing and redoing it, with Undo keeping its place while
+disabled; multi-action Undo followed by a different Action; the repurposed `Replay` button and
+popover (click, long press, right-click, and `ArrowDown`), prefix replay through a chosen
+step, blocked/disabled states, clear; the Redo list (long press on `Redo`, skipping a step,
+and redoing through a step); the `Undo actions` popover (long press, right-click,
+`ArrowDown`, `Escape`, outside press, closing on second click/Enter without undoing,
+local-selection gating, multi-player actor dot and name, and multi-action undo); the
+header's width with both buttons, and Redo/Replay with Restart turn showing on a phone-width
+header.
 
 ## Restart turn
 

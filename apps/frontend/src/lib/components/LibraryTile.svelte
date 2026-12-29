@@ -3,13 +3,13 @@
     import { ArrowRightOutline } from 'flowbite-svelte-icons'
 
     let {
-        action,
+        href,
         label,
         name,
         cover,
         caption
     }: {
-        action: { href: string } | { onclick: () => void }
+        href: string
         label: string
         name: string
         cover: Snippet<[boolean]>
@@ -26,24 +26,14 @@
     }
 </script>
 
-{#snippet content()}
+<a class="game" {href} aria-label={label} {...engagement}>
     <div class="cover-stage">
         {@render cover(hovered || focused)}
         <span class="play-arrow"><ArrowRightOutline class="h-5 w-5" /></span>
     </div>
     <h3>{name}</h3>
     <p class="caption">{@render caption()}</p>
-{/snippet}
-
-{#if 'href' in action}
-    <a class="game" href={action.href} aria-label={label} {...engagement}>
-        {@render content()}
-    </a>
-{:else}
-    <button class="game" onclick={action.onclick} aria-label={label} {...engagement}>
-        {@render content()}
-    </button>
-{/if}
+</a>
 
 <style>
     .game {
@@ -53,8 +43,7 @@
         cursor: pointer;
     }
 
-    a:focus-visible,
-    button:focus-visible {
+    a:focus-visible {
         outline: 2px solid var(--color-blue-300);
         outline-offset: 6px;
         border-radius: 6px;
@@ -91,7 +80,10 @@
         height: auto;
         border-radius: 5px;
         object-fit: contain;
-        filter: drop-shadow(0 8px 6px #0006);
+        /* A box-shadow, not filter: drop-shadow. WebKit draws a filter in its
+           own bitmap after the cover fades in, so the shadow popped in late on
+           the series cycler. Covers are opaque rectangles, so it looks the same. */
+        box-shadow: 0 8px 6px #0006;
         transition: transform 180ms;
     }
 

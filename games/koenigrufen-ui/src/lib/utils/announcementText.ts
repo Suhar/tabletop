@@ -1,5 +1,6 @@
 import {
     Bonus,
+    announcedWorth,
     Bonuses,
     DoubleNames,
     doublesOn,
@@ -38,20 +39,22 @@ function scaledValue(bonus: Bonus, value: number, definition: ContractDefinition
 }
 
 export function announcedValue(bonus: Bonus, definition: ContractDefinition): number {
-    return scaledValue(bonus, Bonuses[bonus].announced, definition)
+    return scaledValue(bonus, announcedWorth(bonus), definition)
 }
 
 const BonusGoals: Readonly<Record<Bonus, string>> = {
     [Bonus.Trull]: 'Take Pagat, Mond and Sküs.',
     [Bonus.FourKings]: 'Take all four Kings.',
-    [Bonus.KingUltimo]: 'Win the last trick with the called King.',
+    [Bonus.KingUltimo]: 'Play the called King in the last trick, and your side wins that trick.',
     [Bonus.Pagat]: 'Win the last trick with the Pagat (trump I).',
     [Bonus.Uhu]: 'Win the second-last trick with trump II.',
     [Bonus.Kakadu]: 'Win the third-last trick with trump III.',
     [Bonus.Quapil]: 'Win the fourth-last trick with trump IIII.',
     [Bonus.Valat]:
         'Win every trick. Replaces the game; beside it only announced bonuses count, and a failed Valat does not lose them.',
-    [Bonus.Sack]: `Take ${SackPoints} of ${PackPoints} card points.`
+    [Bonus.Sack]: `Take ${SackPoints} of ${PackPoints} card points.`,
+    [Bonus.Mondfang]: 'Take an opponent’s Mond (XXI) with the Sküs. Silent only.',
+    [Bonus.Skusfang]: 'Take an opponent’s Sküs, in an Emperor Trick. Silent only.'
 }
 
 export function bonusGoal(bonus: Bonus): string {
