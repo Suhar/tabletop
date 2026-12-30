@@ -326,5 +326,9 @@
     {
         "gameId": "roads-and-boats",
         "packageId": "roads-and-boats"
+    },
+    {
+        "gameId": "horseless-carriage",
+        "packageId": "horseless-carriage"
     }
 ]

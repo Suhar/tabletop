@@ -1,24 +1,27 @@
 import { MediaQuery } from 'svelte/reactivity'
-import type { GameAction, PlayerAction } from '@tabletop/common'
+import { GameEngine, type GameAction, type PlayerAction } from '@tabletop/common'
 import {
     GameSession,
     undoableStagedSelection,
+    type PlannedStep,
     type PresentedTransition
 } from '@tabletop/frontend-components'
 import {
+    ActionType,
+    HydratedRoadsAndBoatsGameState,
     MachineState,
     Phase,
+    amongOthers,
     claimsAgainst,
+    heldUpBy,
     holdersOf,
     isAtWork,
     isPaused,
     producersOn,
     simultaneousGroupId,
     tileOf,
-    type ActionType,
     type Claims,
     type Holders,
-    type HydratedRoadsAndBoatsGameState,
     type HydratedRoadsAndBoatsPlayerState,
     type Land,
     type RoadsAndBoatsProjectedState,
@@ -28,7 +31,7 @@ import type { AidTab } from '$lib/aid/tabs.js'
 import { BoardAnimator } from '$lib/animators/boardAnimator.svelte.js'
 import { TurnHerald } from '$lib/animators/turnHerald.svelte.js'
 import { turnYield, type Yielded } from '$lib/history/turnYield.js'
-import { haltsHistory, sinceLastHalt } from '$lib/history/historyStops.js'
+import { goesUntold, haltsHistory, sinceLastHalt } from '$lib/history/historyStops.js'
 import { AuctionDesk } from './auctionDesk.svelte.js'
 import { followUp, isArrival, type Afterwards } from './afterwards.js'
 import { CargoDesk } from './cargoDesk.svelte.js'
@@ -43,12 +46,14 @@ import { MomentDesk } from './momentDesk.svelte.js'
 import { MovementDesk } from './movementDesk.svelte.js'
 import { OrderDesk } from './orderDesk.svelte.js'
 import { isSetup, phaseOf, playerAtTable, turnOf } from './progress.js'
+import { PlanDesk } from './planDesk.svelte.js'
 import { PlantDesk } from './plantDesk.svelte.js'
 import { ProductionDesk } from './productionDesk.svelte.js'
 import { TradeDesk } from './tradeDesk.svelte.js'
 import { WonderDesk } from './wonderDesk.svelte.js'
 import { restaged } from './restaged.js'
 import { sceneAside, sceneOf, type Scene } from './scene.js'
+import { spoilerOf } from './spoiler.js'
 import { turnRestart, type TurnRestart } from './turnRestart.js'
 import { undoReach } from './undoReach.js'
 import {
@@ -66,6 +71,9 @@ type SessionOptions = ConstructorParameters<
     typeof GameSession<RoadsAndBoatsProjectedState, HydratedRoadsAndBoatsGameState>
 >[0]
 
+// Bricks are laid one player after the other, also those that are planned while everybody is busy.
+const IN_TURN: ReadonlySet<ActionType> = new Set([ActionType.BuyBrick, ActionType.PassWonder])
+
 export type Submission = PlayerAction & { type: ActionType }
 
 export class RoadsAndBoatsGameSession extends GameSession<
@@ -77,8 +85,9 @@ export class RoadsAndBoatsGameSession extends GameSession<
     land: Land = $derived(this.gameState.land())
 
     over: boolean = $derived(this.gameState.result !== undefined || this.gameCall !== undefined)
-    acting: boolean = $derived(
-        !this.isViewingHistory &&
+    acting: boolean = $derived.by(
+        () =>
+            !this.isViewingHistory &&
             !this.over &&
             this.isMyTurn &&
             this.me !== undefined &&
@@ -122,8 +131,12 @@ export class RoadsAndBoatsGameSession extends GameSession<
     private readonly stored = new Kept<Selection>(() => this.decision)
     private chosenNow: Selection = $derived(this.isViewingHistory ? {} : (this.stored.value ?? {}))
     selection: Selection = $derived.by(() => {
-        const { held, ...rest } = this.chosenNow
-        return held && this.isHeldUp(held.value) ? { ...rest, held } : rest
+        const { held, later, ...rest } = this.chosenNow
+        return {
+            ...rest,
+            ...(held && this.isHeldUp(held.value) ? { held } : {}),
+            ...(later && !this.wonder.isOwnTurn ? { later } : {})
+        }
     })
 
     readonly cargo: CargoDesk
@@ -138,6 +151,7 @@ export class RoadsAndBoatsGameSession extends GameSession<
     readonly flood: FloodDesk
     readonly auction: AuctionDesk
     readonly order: OrderDesk
+    readonly planning: PlanDesk
     readonly trade: TradeDesk
     readonly map: MapDesk
     readonly past: MomentDesk
@@ -165,6 +179,7 @@ export class RoadsAndBoatsGameSession extends GameSession<
         this.flood = new FloodDesk(this)
         this.auction = new AuctionDesk(this)
         this.order = new OrderDesk(this)
+        this.planning = new PlanDesk(this)
         this.trade = new TradeDesk(this)
         this.map = new MapDesk(this)
         this.past = new MomentDesk(this)
@@ -206,7 +221,8 @@ export class RoadsAndBoatsGameSession extends GameSession<
     }
 
     override shouldAutoStepAction(action: GameAction, next?: GameAction): boolean {
-        return !haltsHistory(action) && super.shouldAutoStepAction(action, next)
+        if (haltsHistory(action)) return false
+        return goesUntold(action) || super.shouldAutoStepAction(action, next)
     }
 
     latestStep: GameAction[] = $derived(
@@ -360,27 +376,63 @@ export class RoadsAndBoatsGameSession extends GameSession<
         this.looking.keep({ tile })
     }
 
+    // A plan leaves out that the others still have to play. Here they do.
+    private contested: HydratedRoadsAndBoatsGameState = $derived.by(() => {
+        if (this.gameState.planner === undefined) return this.gameState
+        return new HydratedRoadsAndBoatsGameState(amongOthers(this.gameState.dehydrate()))
+    })
     private claims: Claims | undefined = $derived(
         this.working !== undefined && this.me && this.gameState.playsTogether
-            ? claimsAgainst(this.gameState, this.me.playerId, this.land)
+            ? claimsAgainst(this.contested, this.me.playerId, this.land)
             : undefined
     )
 
-    holdersOn(tiles: Iterable<TileId>): Holders {
+    private comersOn(tiles: Iterable<TileId>): Holders {
         return this.claims ? holdersOf(this.claims, tiles) : { ahead: [], undecided: [] }
     }
 
-    aheadOn(tiles: Iterable<TileId>): string[] {
-        const { ahead, undecided } = this.holdersOn(tiles)
+    isContested({ uncontested, quiet }: Crossing): boolean {
+        const { ahead, undecided } = this.comersOn(uncontested)
+        const producers = this.me ? producersOn(this.contested, this.me.playerId, quiet) : []
+        return ahead.length + undecided.length + producers.length > 0
+    }
+
+    // Who keeps the player from doing anything there. Nobody does while the player can plan it.
+    holdersInTheWay(tiles: Iterable<TileId>): Holders {
+        return this.mayPlanAhead ? { ahead: [], undecided: [] } : this.comersOn(tiles)
+    }
+
+    inTheWayOn(tiles: Iterable<TileId>): string[] {
+        const { ahead, undecided } = this.holdersInTheWay(tiles)
         return [...ahead, ...undecided]
     }
 
-    producersOn(tiles: readonly TileId[]): string[] {
-        return this.me ? producersOn(this.gameState, this.me.playerId, tiles) : []
+    producersInTheWay(tiles: readonly TileId[]): string[] {
+        return this.me && !this.mayPlanAhead
+            ? producersOn(this.gameState, this.me.playerId, tiles)
+            : []
     }
 
-    isHeldUp({ uncontested, quiet }: Crossing): boolean {
-        return this.aheadOn(uncontested).length + this.producersOn(quiet).length > 0
+    isHeldUp(crossing: Crossing): boolean {
+        return !this.mayPlanAhead && this.isContested(crossing)
+    }
+
+    waitsFor({ action, position }: PlannedStep<RoadsAndBoatsProjectedState>): readonly string[] {
+        const { game, perspective } = this.actionTarget
+        const engine = new GameEngine(this.runtime)
+        return heldUpBy({ engine, game, state: position, perspective }, action)
+    }
+
+    spoilerOf(failed: GameAction): GameAction | undefined {
+        const { me, plannedSteps } = this
+        if (me === undefined) return undefined
+        const { game, perspective } = this.actionTarget
+        const engine = new GameEngine(this.runtime)
+        const steps = plannedSteps.map(({ action }) => action)
+        return spoilerOf(
+            { engine, game, perspective, playerId: me.playerId },
+            { played: this.recordedBeforePlan(), steps, failed }
+        )
     }
 
     canAct(type: ActionType): boolean {
@@ -390,7 +442,7 @@ export class RoadsAndBoatsGameSession extends GameSession<
     async submit(action: Submission, afterwards: Afterwards = { tile: this.focus }): Promise<void> {
         if (this.busy) return
         this.underWay = { actionId: action.id, afterwards }
-        const group = simultaneousGroupId(this.gameState)
+        const group = IN_TURN.has(action.type) ? undefined : simultaneousGroupId(this.gameState)
         if (group !== undefined) action.simultaneousGroupId = group
         await this.applyAction(this.withSupersededAction(action))
     }
@@ -407,8 +459,9 @@ export class RoadsAndBoatsGameSession extends GameSession<
         const actions = super.undoableActions(options)
         if (this.me === undefined || !this.gameState.playsTogether) return actions
         const { game, state, perspective } = this.actionTarget
+        const isPlanned = (action: GameAction) => this.isPlanned(action)
         return undoReach(
-            { runtime: this.runtime, game, state, perspective },
+            { runtime: this.runtime, game, state, perspective, isPlanned },
             actions,
             this.me.playerId
         )
